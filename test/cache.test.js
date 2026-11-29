@@ -6,7 +6,7 @@ import vm from 'node:vm';
 test('menu cache clearing removes all persistent caches, retains settings and user data, then reloads', async () => {
   const values = new Map([
     ['sse_restrictions_database_v1', {}], ['sse_restrictions_steam_v1', {}],
-    ['sse_restrictions_steam_requests_v1', {}], ['sse_family_cache_v1', {}], ['Storage:RateCache', {}],
+    ['sse_restrictions_steam_requests_v1', {}], ['sse_family_cache_v1', {}], ['sse_family_cache_v2', { accounts: {} }], ['Storage:RateCache', {}],
     ['Storage:Setting', { test: true }], ['sse_log_level', 'debug'],
     ['sse_friend_groups_123', { friends: [] }], ['fac_cart', '10']
   ]);

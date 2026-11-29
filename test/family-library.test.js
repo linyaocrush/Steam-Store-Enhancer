@@ -106,3 +106,108 @@ test('family scan updates progress in place and reapplies the current filter to 
   assert.equal(body.rows.length, 0);
   feature.dispose();
 });
+
+test('family cache migration is account-gated and independent accounts can be cleared separately', async () => {
+  const a = '76561198000000000', b = '76561198000000001';
+  const cache = id => ({ steamid: id, updated: 1000000, members: [id], apps: { 10: { name: id, owners: [id] } } });
+  const values = new Map([['sse_family_cache_v1', cache(a)]]);
+  const { context } = await harness(['family-library.js'], {
+    GM_getValue: (key, fallback) => values.get(key) ?? fallback,
+    GM_setValue: (key, value) => values.set(key, value), GM_deleteValue: key => values.delete(key)
+  });
+  const store = context.createFamilyCacheStore();
+  assert.equal(store.load(''), null);
+  assert.equal(store.load(b), null);
+  assert.equal(values.has('sse_family_cache_v2'), false);
+  assert.equal(store.load(a).steamid, a);
+  assert.equal(values.has('sse_family_cache_v1'), false);
+  store.save(b, cache(b));
+  assert.equal(store.load(a).steamid, a);
+  assert.equal(store.load(b).steamid, b);
+  store.clear(a);
+  assert.equal(store.load(a), null);
+  assert.equal(store.load(b).steamid, b);
+  assert.throws(() => store.save(a, cache(b)), /账号/);
+});
+
+test('community manager hides a different account and an unverified identity', async () => {
+  const a = '76561198000000000', b = '76561198000000001';
+  const cache = { steamid: a, name: 'Private A', updated: 1, members: [a], apps: {} };
+  let current = b;
+  const { context, document, window } = await harness(['family-library.js'], {
+    location: { hostname: 'steamcommunity.com', pathname: '/my/' },
+    GM_getValue: (key, fallback) => key === 'sse_family_cache_v1' ? cache : key === 'sse_family_enabled' ? false : fallback
+  });
+  context.session = () => ({ steamid: current });
+  vm.runInContext('readStoreSession = session', context);
+  document.head = element('head'); document.documentElement = element('html');
+  document.createElement = element; document.createDocumentFragment = () => element('fragment');
+  const feature = context.initializeFamilyLibrary();
+  feature.open();
+  assert.doesNotMatch(document.documentElement.textContent, /Private A/);
+  current = a; window.emit('focus');
+  assert.match(document.documentElement.textContent, /Private A/);
+  current = ''; window.emit('focus');
+  assert.doesNotMatch(document.documentElement.textContent, /Private A/);
+  assert.match(document.documentElement.textContent, /无法确认当前登录账号/);
+  feature.dispose();
+});
+
+test('family refresh runs at expiry, merges visibility events, backs off failure and cancels on dispose', async () => {
+  const id = '76561198000000000';
+  const values = new Map([['sse_family_cache_v2', { version: 2, accounts: {
+    [id]: { steamid: id, updated: 1000000, name: 'Family', members: [id], apps: {} }
+  } }]]);
+  let calls = 0, reject;
+  const { context, document, window, time } = await harness(['family-library.js'], {
+    GM_getValue: (key, fallback) => values.get(key) ?? fallback,
+    gmGet: () => { calls++; return new Promise((_, fail) => { reject = fail; }); }
+  });
+  context.session = () => ({ steamid: id, token: 'token' });
+  vm.runInContext('readStoreSession = session', context);
+  document.head = element('head'); document.documentElement = element('html'); document.createElement = element;
+  const feature = context.initializeFamilyLibrary();
+  await time.advance(86400000 - 1);
+  assert.equal(calls, 0);
+  await time.advance(1);
+  assert.equal(calls, 1);
+  document.emit('visibilitychange'); window.emit('focus');
+  assert.equal(calls, 1);
+  reject(new Error('offline')); await settle();
+  await time.advance(3599999);
+  assert.equal(calls, 1);
+  document.hidden = true;
+  await time.advance(1);
+  assert.equal(calls, 1);
+  document.hidden = false; document.emit('visibilitychange');
+  assert.equal(calls, 2);
+  feature.dispose(); reject(new Error('disposed')); await settle();
+  await time.advance(2 * 86400000);
+  assert.equal(calls, 2);
+});
+
+test('disabled automatic scanning stays idle and an account change discards an in-flight manual result', async () => {
+  const a = '76561198000000000', b = '76561198000000001';
+  let id = a;
+  const requests = [], writes = [];
+  const { context, document, time } = await harness(['family-library.js'], {
+    GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback,
+    GM_setValue: (key, value) => writes.push({ key, value }),
+    gmGet: () => new Promise(resolve => requests.push(value => resolve(JSON.stringify({ response: value }))))
+  });
+  context.session = () => ({ steamid: id, token: id });
+  vm.runInContext('readStoreSession = session', context);
+  document.head = element('head'); document.documentElement = element('html');
+  document.createElement = element; document.createDocumentFragment = () => element('fragment');
+  const feature = context.initializeFamilyLibrary();
+  await time.advance(2 * 86400000);
+  assert.equal(requests.length, 0);
+  feature.open();
+  const scanning = find(document.documentElement, node => node.textContent === '现在扫描家庭库').emit('click');
+  requests[0]({ family_groupid: '1', family_group: { members: [{ steamid: a }] } }); await settle();
+  id = b;
+  requests[1]({ apps: [] }); await settle();
+  requests[2]({ accounts: [] }); await scanning;
+  assert.equal(writes.filter(write => write.key === 'sse_family_cache_v2').length, 0);
+  feature.dispose();
+});

@@ -909,7 +909,7 @@
   // ---- cache.js ----
   const SCRIPT_CACHE_KEYS = Object.freeze([
     'sse_restrictions_database_v1', 'sse_restrictions_steam_v1',
-    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'Storage:RateCache'
+    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'sse_family_cache_v2', 'Storage:RateCache'
   ]);
 
   function clearScriptCaches() {
@@ -2871,22 +2871,67 @@ targets = new Map([
   })();
 
   // ---- family-library.js ----
+  function isValidFamilyCache(value, steamid) {
+    return Boolean(value && value.steamid === steamid && /^\d{17}$/.test(steamid) &&
+      Number.isFinite(value.updated) && value.updated > 0 && value.apps && typeof value.apps === 'object' && !Array.isArray(value.apps) &&
+      Array.isArray(value.members) && value.members.includes(steamid) && value.members.every(id => /^\d{17}$/.test(id)) &&
+      Object.entries(value.apps).every(([id, game]) => itemRef('app', id) && game && typeof game.name === 'string' &&
+        Array.isArray(game.owners) && game.owners.every(owner => value.members.includes(owner))));
+  }
+
+  function createFamilyCacheStore() {
+    const key = 'sse_family_cache_v2';
+    const legacy = 'sse_family_cache_v1';
+    const read = () => {
+      const value = GM_getValue(key, null);
+      return value?.version === 2 && value.accounts && typeof value.accounts === 'object' && !Array.isArray(value.accounts) ? value.accounts : {};
+    };
+    const save = (steamid, cache) => {
+      if (!isValidFamilyCache(cache, steamid)) throw invalidResponse('家庭库缓存账号或结构无效');
+      const accounts = Object.fromEntries(Object.entries({ ...read(), [steamid]: cache })
+        .filter(([id, value]) => isValidFamilyCache(value, id)).sort((a, b) => b[1].updated - a[1].updated).slice(0, 8));
+      GM_setValue(key, { version: 2, accounts });
+    };
+    return {
+      save,
+      load(steamid) {
+        if (!/^\d{17}$/.test(steamid)) return null;
+        const value = read()[steamid];
+        if (isValidFamilyCache(value, steamid)) return value;
+        const old = GM_getValue(legacy, null);
+        if (!isValidFamilyCache(old, steamid)) return null;
+        save(steamid, old);
+        GM_deleteValue(legacy);
+        return old;
+      },
+      clear(steamid) {
+        if (!/^\d{17}$/.test(steamid)) return;
+        const accounts = { ...read() };
+        delete accounts[steamid];
+        GM_setValue(key, { version: 2, accounts });
+        if (GM_getValue(legacy, null)?.steamid === steamid) GM_deleteValue(legacy);
+      }
+    };
+  }
+
   function initializeFamilyLibrary() {
     const scope = createFeatureScope('family');
     const log = diagnostics.scope('family');
-    const KEY = 'sse_family_cache_v1';
+    const cacheStore = createFamilyCacheStore();
     const DAY = 86400000;
     const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
     const onStore = location.hostname === 'store.steampowered.com';
     const enabled = GM_getValue('sse_family_enabled', true);
     log.info('initialize', enabled ? '家庭库标记已启用' : '家庭库标记已关闭');
-    let cache = GM_getValue(KEY, null);
-    log.debug('cache.load', '读取家庭库缓存', { cached: Boolean(cache), updated: cache?.updated });
+    let cache = null;
     let scanPromise = null;
     let accountId = '';
     let root = null;
     let dialog = null;
     let notice = '';
+    let resolvedIdentity;
+    let refreshTimer;
+    let retryAfter = 0;
     const style = document.createElement('style');
     style.textContent = `
       .sse-family-badge{display:inline-block!important;background:#086b68;color:#c4fff4!important;padding:3px 7px;margin:4px;border-radius:3px;font-size:11px;line-height:1.4;white-space:normal;pointer-events:none;text-decoration:none}
@@ -2917,20 +2962,30 @@ targets = new Map([
       const session = readStoreSession(document, page);
       return { steamid: session.steamid, token: session.token };
     }
-    try { if (onStore) accountId = readIdentity().steamid; }
-    catch (error) { notice = '暂时无法读取登录信息，请刷新 Steam 商店页面。'; log.warn('session.read', notice, { error }); }
+    function syncAccount() {
+      let identity = {};
+      try { identity = readIdentity(); } catch (_) {}
+      const id = /^\d{17}$/.test(identity.steamid) ? identity.steamid :
+        onStore && identity.token && identity.token === resolvedIdentity?.token ? resolvedIdentity.steamid : '';
+      if (!id) notice = '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      if (id === accountId) return false;
+      accountId = id;
+      retryAfter = 0;
+      try { cache = cacheStore.load(id); }
+      catch (error) { cache = null; log.warn('cache.load', '无法读取当前账号的家庭库缓存', { error }); }
+      validatedCache = undefined;
+      notice = id ? '' : '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      document.querySelectorAll('.sse-family-banner').forEach(node => node.remove());
+      return true;
+    }
     let validatedCache;
     let cacheShapeValid = false;
     function validCache() {
       if (validatedCache !== cache) {
         validatedCache = cache;
-        cacheShapeValid = Boolean(cache && cache.apps && typeof cache.apps === 'object' && !Array.isArray(cache.apps) &&
-        Array.isArray(cache.members) && cache.members.length > 0 && /^\d{17}$/.test(String(cache.steamid)) &&
-        cache.members.every(id => /^\d{17}$/.test(String(id))) &&
-        Object.entries(cache.apps).every(([id, game]) => itemRef('app', id) && game && typeof game.name === 'string' &&
-          Array.isArray(game.owners) && game.owners.every(owner => /^\d{17}$/.test(String(owner)))));
+        cacheShapeValid = isValidFamilyCache(cache, accountId);
       }
-      return cacheShapeValid && (!onStore || (accountId && cache.steamid === accountId));
+      return cacheShapeValid && Boolean(accountId) && cache.steamid === accountId;
     }
     function ownerName(id) { return cache?.names?.[String(id)] || String(id); }
     function gameDescription(game) {
@@ -2975,6 +3030,7 @@ targets = new Map([
         // The API identifies the signed-in member even when the SSR page omits its SteamID.
         const self = identity.steamid || String(family.steamid || '');
         if (!/^\d{17}$/.test(self)) throw new Error('无法确认当前账号 SteamID，未覆盖已保存的家庭库。');
+        if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse('家庭组账号与当前登录账号不一致，原缓存已保留。');
         notice = '正在扫描家庭库游戏……'; refreshNotice();
         const library = await api('IFamilyGroupsService/GetSharedLibraryApps', identity.token, {
           family_groupid: family.family_groupid, include_own: true, include_excluded: false, include_non_games: false
@@ -2995,21 +3051,42 @@ targets = new Map([
           if (Number(app.exclude_reason || 0) !== 0 || !Number.isSafeInteger(Number(app.appid))) continue;
           apps[app.appid] = { name: app.name || String(app.appid), owners: [...new Set((app.owner_steamids || []).map(String))], time: Number(app.rt_time_acquired) || 0 };
         }
-        if (!scope.active || (readIdentity().steamid && readIdentity().steamid !== self)) return;
-        cache = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || 'Steam 家庭', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
+        const current = readIdentity();
+        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error('扫描期间登录账号已变化，未保存结果。');
+        const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || 'Steam 家庭', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
+        cacheStore.save(self, next);
+        cache = next;
         validatedCache = undefined;
         accountId = self;
-        GM_setValue(KEY, cache);
+        resolvedIdentity = { steamid: self, token: identity.token };
+        retryAfter = 0;
         task.debug('cache.save', '家庭库缓存已保存', { count: Object.keys(apps).length });
         notice = '扫描完成，已缓存 ' + Object.keys(apps).length + ' 个家庭库游戏。';
         refreshLibrary();
         updateMarks();
         updateBanner();
         task.end(notice, { games: Object.keys(apps).length, members: members.length });
-      })().catch(error => { notice = error.message || '家庭库扫描失败，原缓存已保留。'; task.fail(error); })
-        .finally(() => { scanPromise = null; refreshNotice(); });
+      })().catch(error => { retryAfter = Date.now() + 3600000; notice = error.message || '家庭库扫描失败，原缓存已保留。'; task.fail(error); })
+        .finally(() => { scanPromise = null; reconcileAccount(); refreshNotice(); scheduleRefresh(); });
       refreshNotice();
       return scanPromise;
+    }
+
+    function reconcileAccount() {
+      if (syncAccount()) { refreshLibrary(); refreshNotice(); updateMarks(); updateBanner(); }
+    }
+    function scheduleRefresh() {
+      if (refreshTimer) refreshTimer();
+      refreshTimer = null;
+      if (!scope.active || !enabled || !onStore || !GM_getValue('sse_family_auto', true) || document.hidden || scanPromise) return;
+      const due = Math.max(retryAfter, validCache() ? cache.updated + DAY : 0);
+      refreshTimer = scope.timeout(() => { refreshTimer = null; refreshIfDue(); }, Math.max(1000, Math.min(2147483647, due - Date.now())));
+    }
+    function refreshIfDue() {
+      if (!scope.active) return;
+      reconcileAccount();
+      if (enabled && onStore && GM_getValue('sse_family_auto', true) && !document.hidden && !scanPromise && Date.now() >= retryAfter && (!validCache() || Date.now() - cache.updated >= DAY)) scan();
+      else scheduleRefresh();
     }
 
     function action(label, handler) {
@@ -3020,6 +3097,7 @@ targets = new Map([
     }
     function open() {
       if (!scope.active) return;
+      reconcileAccount();
       log.debug('panel.open', '打开家庭库管理');
       if (root) return;
       root = createElement('div');
@@ -3118,7 +3196,8 @@ targets = new Map([
       panel.append(scanButton, action('清空缓存', () => {
         if (scanPromise) { notice = '请等待扫描完成后再清空缓存。'; refreshNotice(); return; }
         if (!window.confirm('确定清空本脚本保存的家庭库记录？')) return;
-        GM_deleteValue(KEY); cache = null; validatedCache = undefined; notice = '家庭库缓存已清空。';
+        cacheStore.clear(accountId); cache = null; validatedCache = undefined; notice = '当前账号的家庭库缓存已清空。';
+        retryAfter = Date.now() + 3600000; scheduleRefresh();
         refreshLibrary(); refreshNotice(); updateMarks(); updateBanner();
         log.info('cache.clear', '家庭库缓存已清空');
       }), action('关闭', close));
@@ -3271,8 +3350,12 @@ targets = new Map([
         }
       }
     }
+    syncAccount();
+    scope.listen(document, 'visibilitychange', refreshIfDue);
+    scope.listen(window, 'focus', refreshIfDue);
     if (enabled) {
       createDomScanner({ scope, name: 'family', selector: targets + ',' + PAGE_ADAPTERS.family.anchors, process: nodes => {
+        reconcileAccount();
         if (nodes.some(node => node.matches(PAGE_ADAPTERS.family.anchors))) { ensureFamilyNav(); updateBanner(); }
         updateMarks(nodes.filter(node => node.matches(targets)));
       }, attributes: ITEM_ATTRIBUTES, removalSelector: '[data-sse-family-app]',
@@ -3287,9 +3370,7 @@ targets = new Map([
       ensureFamilyNav();
       updateMarks();
       updateBanner();
-      if (onStore && GM_getValue('sse_family_auto', true) && (!validCache() || Date.now() - cache.updated >= DAY)) {
-        log.debug('scan.auto', '缓存缺失或过期，触发自动扫描'); scan();
-      } else log.debug('scan.skip', '无需自动扫描');
+      refreshIfDue();
     }
     return { open, dispose: scope.dispose };
   }
