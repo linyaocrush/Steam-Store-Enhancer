@@ -93,6 +93,10 @@
       for (const item of response.cart.line_items) {
         if (!item || !/^\d+$/.test(String(item.line_item_id)) ||
             (!itemRef('package', item.packageid) && !itemRef('bundle', item.bundleid))) throw invalidResponse('无效购物车项目');
+        if (item.flags != null && (typeof item.flags !== 'object' || Array.isArray(item.flags))) throw invalidResponse('无效购物车用途标记');
+        for (const key of ['is_gift', 'is_private']) {
+          if (item.flags?.[key] != null && typeof item.flags[key] !== 'boolean') throw invalidResponse('无效购物车用途标记');
+        }
       }
     }
     return response;

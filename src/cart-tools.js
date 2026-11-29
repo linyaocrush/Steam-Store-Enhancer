@@ -26,6 +26,33 @@
     return true;
   }
 
+  async function modifyCartUsage({ items, gift, giftInfo, account, progress = () => {} }) {
+    const entries = items.map(item => ({ id: item.line_item_id, private: item.flags?.is_private === true, state: 'unsent' }));
+    let error;
+    for (const [index, item] of items.entries()) {
+      try {
+        await account('ModifyLineItem', { line_item_id: item.line_item_id, gift_info: giftInfo,
+          flags: { is_gift: gift, is_private: entries[index].private } });
+        entries[index].state = 'confirmed';
+        progress(index + 1, items.length);
+      } catch (failure) {
+        entries[index].state = ['timeout', 'network', 'aborted', 'invalid-response'].includes(failure.kind) ? 'unconfirmed' : 'failed';
+        error = failure;
+        break;
+      }
+    }
+    let privacy = 'unchanged';
+    if (entries.some(entry => entry.state !== 'unsent')) {
+      try {
+        const { cart } = await account('GetCart');
+        const current = new Map(cart.line_items.map(item => [item.line_item_id, item]));
+        privacy = entries.some(entry => !current.has(entry.id)) ? 'unconfirmed'
+          : entries.some(entry => (current.get(entry.id).flags?.is_private === true) !== entry.private) ? 'changed' : 'unchanged';
+      } catch (_) { privacy = 'unconfirmed'; }
+    }
+    return { entries, privacy, error };
+  }
+
   function initializeCartTools() {
     const scope = createFeatureScope('cart');
     const initialHost = location.hostname;
@@ -346,13 +373,17 @@
         const { cart } = await account('GetCart');
         if (!Array.isArray(cart?.line_items)) throw invalidResponse('购物车列表无效，未执行修改。');
         const items = cart?.line_items || [];
-        for (const [index, item] of items.entries()) {
-          await account('ModifyLineItem', { line_item_id: item.line_item_id, gift_info: giftInfo, flags: { is_gift: gift, is_private: false } });
-          status.textContent = (index + 1) + '/' + items.length;
-          log.debug('modify.progress', '已修改购物车项目', { index: index + 1, total: items.length });
-        }
-        status.textContent = text('修改完成，请刷新购物车查看结果。', 'Updated. Refresh the cart to see the result.');
-        log.info('modify.complete', '购物车用途修改完成', { count: items.length, gift });
+        const result = await modifyCartUsage({ items, gift, giftInfo, account,
+          progress: (done, total) => { status.textContent = done + '/' + total; } });
+        const count = state => result.entries.filter(entry => entry.state === state).length;
+        status.textContent = text('服务端已确认 ', 'Server confirmed ') + count('confirmed') +
+          text(' 项；失败 ', '; failed ') + count('failed') + text(' 项；待确认 ', '; unconfirmed ') + count('unconfirmed') +
+          text(' 项；未提交 ', '; not submitted ') + count('unsent') + text(' 项。', ' items.') + '\n' +
+          (result.privacy === 'unchanged' ? text('已复核：原有私密购买状态未变化。', 'Verified: original private purchase choices are unchanged.') :
+            result.privacy === 'changed' ? text('警告：Steam 返回的私密状态发生变化，请在原生购物车核对。', 'Warning: Steam returned changed privacy flags. Check the native cart.') :
+              text('暂未确认私密状态，请在原生购物车核对。', 'Privacy status could not be verified. Check the native cart.'));
+        if (result.error) status.textContent += '\n' + text('操作已停止，不会取消私密标记重试：', 'Stopped; will not clear privacy to retry: ') + result.error.message;
+        log.info('modify.complete', '购物车用途修改结束', { count: count('confirmed'), gift, privacy: result.privacy });
       });
       toolbar.append(button(text('转送礼', 'Set as gift'), edit(true)), button(text('转自用', 'Set for myself'), edit(false)));
       const bottom = document.createElement('div');
