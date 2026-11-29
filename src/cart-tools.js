@@ -26,6 +26,35 @@
     return true;
   }
 
+  async function submitCartOptions(options, account, update = () => {}) {
+    const entries = options.map(option => ({ option, key: option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid, state: 'unsent' }));
+    let error;
+    for (let offset = 0; offset < entries.length; offset += 50) {
+      const batch = entries.slice(offset, offset + 50);
+      batch.forEach(entry => { entry.state = 'pending'; });
+      update(entries);
+      try {
+        const response = await account('AddItemsToCart', { items: batch.map(({ option }) => ({
+          ...(option.packageid ? { packageid: option.packageid } : { bundleid: option.bundleid }), flags: { is_gift: false, is_private: false }
+        })) });
+        const ids = new Set(Array.isArray(response.line_item_ids) ? response.line_item_ids.map(String) : []);
+        const lines = Array.isArray(response.cart?.line_items) ? response.cart.line_items : [];
+        for (const entry of batch) {
+          const line = lines.find(item => ids.has(String(item.line_item_id)) &&
+            (entry.option.packageid ? Number(item.packageid) === Number(entry.option.packageid) : Number(item.bundleid) === Number(entry.option.bundleid)));
+          entry.state = !line ? 'unconfirmed' : line.is_valid === false || Number(line.validation_details?.validation_failure || 0) !== 0 ? 'failed' : 'confirmed';
+        }
+      } catch (failure) {
+        error = failure;
+        const uncertain = ['timeout', 'network', 'aborted', 'invalid-response'].includes(failure.kind) || (failure.kind === 'http' && failure.status >= 500);
+        batch.forEach(entry => { entry.state = uncertain ? 'unconfirmed' : 'failed'; });
+      }
+      update(entries);
+      if (batch.some(entry => entry.state !== 'confirmed')) break;
+    }
+    return { entries, error };
+  }
+
   async function modifyCartUsage({ items, gift, giftInfo, account, progress = () => {} }) {
     const entries = items.map(item => ({ id: item.line_item_id, private: item.flags?.is_private === true, state: 'unsent' }));
     let error;
@@ -200,11 +229,12 @@
       });
     }
 
-    async function addOptions(options) {
-      const items = options.map(option => ({ ...(option.packageid ? { packageid: option.packageid } : { bundleid: option.bundleid }), flags: { is_gift: false, is_private: false } }));
-      if (!items.length) return;
-      for (let offset = 0; offset < items.length; offset += 50) await account('AddItemsToCart', { items: items.slice(offset, offset + 50) });
-      log.info('add.complete', '已提交加购', { count: items.length });
+    async function addOptions(options, update) {
+      const result = await submitCartOptions(options, account, update);
+      const confirmed = result.entries.filter(entry => entry.state === 'confirmed').length;
+      log.info('add.complete', '加购处理结束', { selected: options.length, confirmed });
+      if (!update && confirmed !== options.length) throw new Error(text('Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。', 'Steam did not confirm all items. Check the cart before retrying.'));
+      return result;
     }
 
     function button(label, action) {
@@ -305,26 +335,45 @@
         const parsed = parseItems(input.value);
         if (!parsed.items.length) throw new Error(text('请输入有效的商品链接或 ID。', 'Enter valid item links or IDs.'));
         const selected = [];
-        const results = parsed.invalid.map(value => '# ' + value + text('：格式有误', ': invalid format'));
+        const results = parsed.invalid.map(value => ({ line: '# ' + value + text('：格式有误', ': invalid format') }));
+        const labels = {
+          unsent: text('读取成功，选入清单；未提交', 'Read and selected; not submitted'),
+          pending: text('正在提交；尚未确认', 'Submitting; not yet confirmed'),
+          confirmed: text('服务端已确认加入', 'Server confirmed in cart'),
+          failed: text('提交失败，请核对购物车', 'Submission failed; check cart'),
+          unconfirmed: text('提交结果待确认，先核对购物车，勿直接重试', 'Result unconfirmed; check cart before retrying')
+        };
+        const writeResults = entries => {
+          const states = new Map((entries || selected.map(option => ({ key: option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid, state: 'unsent' }))).map(entry => [entry.key, entry.state]));
+          save(results.map(result => result.line + (result.key ? '；' + labels[states.get(result.key) || 'unsent'] : '')).join('\n'));
+        };
         const seen = new Set();
         for (const [index, item] of parsed.items.entries()) {
           status.textContent = text('读取商品 ', 'Reading item ') + (index + 1) + '/' + parsed.items.length;
           const key = item.type + '/' + item.id;
           try {
             const data = await storeItem(item);
-            const option = optionsFor(item, data)[0];
-            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push(key + ' # ' + text('无可购买项目', 'No purchase option')); continue; }
-            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push(key + ' # ' + text('未打折，跳过', 'Not discounted, skipped')); continue; }
+            const options = optionsFor(item, data);
+            const option = options[0];
+            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push({ line: key + ' # ' + text('读取成功，无可购买项目', 'Read; no purchase option') }); continue; }
+            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push({ line: key + ' # ' + text('读取成功，未打折，跳过', 'Read; not discounted, skipped') }); continue; }
             const purchaseKey = option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid;
             if (!seen.has(purchaseKey)) { selected.push(option); seen.add(purchaseKey); }
-            results.push(purchaseKey + ' # ' + (option.purchase_option_name || data.name || '') + ' ' + (option.formatted_final_price || ''));
-          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push(key + ' # ' + error.message); }
+            results.push({ key: purchaseKey, line: purchaseKey + ' # ' + key + ' → ' + (option.purchase_option_name || data.name || '') + ' ' + (option.formatted_final_price || '') +
+              (item.type === 'app' ? text('；默认采用接口第一个可购买版本', '; first returned purchase option') + ' (1/' + options.length + ')' : '') });
+          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push({ line: key + ' # ' + text('读取失败：', 'Read failed: ') + error.message }); }
         }
-        save(results.join('\n'));
+        writeResults();
         if (!selected.length) { log.info('import.empty', '没有符合条件的商品'); status.textContent = text('没有符合条件的商品。', 'No matching items.'); return; }
-        await addOptions(selected);
-        status.textContent = text('已提交加购，请刷新购物车查看结果。', 'Items submitted. Refresh the cart to see the result.');
-        log.info('import.complete', '导入完成', { count: selected.length });
+        if (!window.confirm(text('实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 ', 'Actual editions and prices are listed in the text box. AppIDs use the first returned purchase option; cancel and use sub/ or bundle/ for another edition. Submit ') + selected.length + text(' 项？', ' items?'))) {
+          status.textContent = text('已取消提交，读取结果已保留。', 'Submission cancelled; read results retained.');
+          return;
+        }
+        const result = await addOptions(selected, writeResults);
+        status.textContent = ['confirmed', 'failed', 'unconfirmed', 'unsent'].map(state => labels[state] + ': ' + result.entries.filter(entry => entry.state === state).length).join('\n') +
+          '\n' + text('各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。', 'Per-item results saved in the text box. Refresh to verify; writes are never retried automatically.');
+        if (result.error) status.textContent += '\n' + result.error.message;
+        log.info('import.complete', '导入处理结束', { selected: selected.length, confirmed: result.entries.filter(entry => entry.state === 'confirmed').length });
       })), importSale.wrapper);
       toolbar.append(button(text('导出', 'Export'), run(async () => {
         log.info('export.start', '开始导出购物车');
