@@ -1,3 +1,27 @@
+  async function runFriendComments({ recipients, signal, send, wait, update = () => {} }) {
+    const entries = recipients.map(recipient => ({ ...recipient, state: 'unsent' }));
+    let reason = '';
+    for (let index = 0; index < entries.length; index++) {
+      if (signal.aborted) { reason = '已停止后续发送'; break; }
+      const entry = entries[index];
+      entry.state = 'pending'; update(entries);
+      try {
+        await send(entry, signal);
+        entry.state = 'sent';
+      } catch (error) {
+        entry.error = error.message || '请求失败';
+        const uncertain = ['timeout', 'network', 'aborted', 'invalid-response'].includes(error.kind) || (error.kind === 'http' && error.status >= 500);
+        entry.state = uncertain ? 'unconfirmed' : 'failed';
+        if ([403, 429].includes(error.status)) reason = `Steam 返回 HTTP ${error.status}，已停止后续发送，请检查权限或等待限流解除`;
+        else if (uncertain) reason = '请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发';
+      }
+      update(entries);
+      if (reason) break;
+      if (index + 1 < entries.length && !await wait(4000, signal)) { reason = '已停止后续发送'; break; }
+    }
+    return { entries, reason: reason || '处理完成' };
+  }
+
   function initializeFriendTools() {
     const log = diagnostics.scope('friends');
     if (location.hostname !== 'steamcommunity.com' || !/\/friends\/?$/i.test(location.pathname)) {
@@ -69,11 +93,16 @@
     const actions = createElement('div', undefined, 'sse-friend-actions');
     const send = createElement('button', '发送给已选好友');
     send.type = 'button';
+    const stop = createElement('button', '停止后续发送');
+    stop.type = 'button'; stop.disabled = true;
+    let commentTask = null;
+    stop.addEventListener('click', () => { commentTask?.abort(); stop.disabled = true; });
+    scope.own(() => commentTask?.abort());
     const status = createElement('div');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.textContent = '就绪。勾选好友并填写评论后发送。';
-    actions.append(send);
+    actions.append(send, stop);
     const tabs = createElement('div', undefined, 'sse-friend-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', '好友工具');
@@ -269,7 +298,9 @@
     });
 
     send.addEventListener('click', async () => {
-      const friends = getSelectedFriends();
+      if (commentTask) return;
+      const friends = getSelectedFriends().map(friend => ({ steamId: friend.dataset.steamid,
+        name: friend.querySelector('.friend_block_content')?.textContent.trim().split('\n')[0] || friend.dataset.steamid }));
       const comment = message.value.trim();
       const sessionId = getSessionId();
       if (!friends.length) { log.debug('comments.validate', '未选择好友'); status.textContent = '请先在 Steam 好友列表中选择至少一位好友。'; return; }
@@ -279,45 +310,35 @@
       if (!window.confirm(`将向 ${friends.length} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？`)) { log.debug('comments.cancel', '用户取消批量留言'); return; }
 
       send.disabled = true;
+      stop.disabled = false;
+      const controller = commentTask = new AbortController();
       const task = log.begin('comments.send', { count: friends.length }, 'info');
       status.textContent = `已确认，准备向 ${friends.length} 位好友发送……`;
-      const results = [];
+      const labels = { sent: '已发送', failed: '失败', unconfirmed: '待确认', unsent: '未发送', pending: '正在发送' };
+      const show = (entries, reason) => {
+        status.textContent = (reason || '处理中') + '：' + ['sent', 'failed', 'unconfirmed', 'unsent'].map(state => `${labels[state]} ${entries.filter(entry => entry.state === state).length}`).join('，') +
+          '\n' + entries.map(entry => `${labels[entry.state]} ${entry.name} (${entry.steamId})${entry.error ? '：' + entry.error : ''}`).join('\n');
+      };
       try {
-        for (let index = 0; index < friends.length; index++) {
-          if (!scope.active) break;
-          const friend = friends[index];
-          const steamId = friend.dataset.steamid;
-          const name = friend.querySelector('.friend_block_content')?.textContent.trim().split('\n')[0] || steamId;
-          status.textContent = `正在处理 ${index + 1}/${friends.length}：${name}`;
-          try {
-          task.debug('request', '开始发送留言', { index: index + 1, total: friends.length });
-          const body = new URLSearchParams({ comment, count: '6', sessionid: sessionId });
-          const { data: result } = await fetchJson(`/comment/Profile/post/${steamId}/-1/`, {
-            method: 'POST', credentials: 'same-origin',
-            signal: scope.signal,
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body
-          });
-          if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || 'Steam 未确认留言成功');
-          results.push(`已发送 ${name}`);
-          task.debug('sent', '留言发送成功', { index: index + 1, total: friends.length });
-          } catch (error) {
-            if (!scope.active) break;
-            task.warn('failed', '留言发送失败', { index: index + 1, error });
-            results.push(`发送失败 ${name}：${error.message || '请求失败'}`);
-          }
-          status.textContent = `${index + 1}/${friends.length}\n${results.slice(-5).join('\n')}`;
-          if (scope.active && index + 1 < friends.length) {
-            task.debug('interval', '等待下一次发送', { delayMs: 4000 });
-            if (!await scope.wait(4000)) break;
-          }
-        }
-        status.textContent = `处理完成：${results.filter(result => result.startsWith('已发送')).length} 成功，${results.filter(result => result.startsWith('发送失败')).length} 失败。\n${results.join('\n')}`;
-        task.end('批量留言处理完成', { success: results.filter(result => result.startsWith('已发送')).length, failed: results.filter(result => result.startsWith('发送失败')).length });
+        const result = await runFriendComments({ recipients: friends, signal: controller.signal, update: entries => show(entries),
+          wait: (delay, signal) => scope.wait(delay, signal), send: async (friend, signal) => {
+            const body = new URLSearchParams({ comment, count: '6', sessionid: sessionId });
+            const { data: result } = await fetchJson(`/comment/Profile/post/${friend.steamId}/-1/`, {
+              method: 'POST', credentials: 'same-origin', signal,
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body
+            });
+            if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || 'Steam 未确认留言成功');
+          } });
+        show(result.entries, result.reason);
+        task.end('批量留言处理结束', { sent: result.entries.filter(entry => entry.state === 'sent').length,
+          failed: result.entries.filter(entry => entry.state === 'failed').length, unconfirmed: result.entries.filter(entry => entry.state === 'unconfirmed').length });
       } catch (error) {
         task.fail(error);
         status.textContent = `批量发送中断：${error.message || String(error)}`;
       } finally {
         send.disabled = false;
+        stop.disabled = true;
+        if (commentTask === controller) commentTask = null;
       }
     });
   }

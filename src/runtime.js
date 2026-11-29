@@ -33,13 +33,16 @@
         const id = setInterval(() => { if (scope.active) callback(); }, delay);
         return scope.own(() => clearInterval(id));
       },
-      wait(delay) {
+      wait(delay, signal = controller.signal) {
         return new Promise(resolve => {
-          const finish = value => { controller.signal.removeEventListener('abort', abort); resolve(value); };
+          const finish = value => { controller.signal.removeEventListener('abort', abort); signal.removeEventListener('abort', abort); resolve(value); };
           const abort = () => { cancel(); finish(false); };
           const cancel = scope.timeout(() => finish(true), delay);
-          if (!scope.active) abort();
-          else controller.signal.addEventListener('abort', abort, { once: true });
+          if (!scope.active || signal.aborted) abort();
+          else {
+            controller.signal.addEventListener('abort', abort, { once: true });
+            signal.addEventListener('abort', abort, { once: true });
+          }
         });
       },
       dispose() {
