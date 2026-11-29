@@ -909,7 +909,7 @@
   // ---- cache.js ----
   const SCRIPT_CACHE_KEYS = Object.freeze([
     'sse_restrictions_database_v1', 'sse_restrictions_steam_v1',
-    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'sse_family_cache_v2', 'Storage:RateCache'
+    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'sse_family_cache_v2', 'Storage:RateCache', 'Storage:RateRequests'
   ]);
 
   function clearScriptCaches() {
@@ -1028,6 +1028,7 @@
       '<div class="sapx-field"><label class="sapx-label" for="sse-symbol">转换后的货币符号</label><input class="sapx-input" id="sse-symbol" type="text" maxlength="20" /></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-position">货币符号位置</label><select class="sapx-select" id="sse-position"><option value="before">价格之前</option><option value="after">价格之后</option></select></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-cache-hours">汇率缓存有效期（小时）</label><input class="sapx-input" id="sse-cache-hours" type="number" min="0.01" step="any" /></div>' +
+      '<div class="sapx-field"><label class="sapx-label" for="sse-restriction-days">Steam 受限补查缓存有效期（天，1—365）</label><input class="sapx-input" id="sse-restriction-days" type="number" min="1" max="365" step="1" /></div>' +
       '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-custom-enabled" type="checkbox" />使用自定义汇率</label></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-rate">自定义汇率（1 单位目标货币可兑换的原货币数量）</label><input class="sapx-input" id="sse-rate" type="number" min="0.000001" step="any" /></div>' +
       '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-disable-market" type="checkbox" />在市场首页禁用价格转换</label></div>' +
@@ -1118,6 +1119,7 @@
     field('symbol').value = settings.currencySymbol;
     field('position').value = settings.currencySymbolBeforeValue ? 'before' : 'after';
     field('cache-hours').value = settings.rateCacheExpired / 3600000;
+    field('restriction-days').value = GM_getValue('sse_restrictions_steam_days', 7);
     field('custom-enabled').checked = settings.useCustomRate;
     field('rate').value = settings.customRate;
     field('disable-market').checked = settings.disableOnMarket;
@@ -1129,6 +1131,10 @@
     root.querySelector('#sapx-save').onclick = () => {
       const hours = Number(field('cache-hours').value);
       const rate = Number(field('rate').value);
+      const restrictionDays = Number(field('restriction-days').value);
+      if (!Number.isInteger(restrictionDays) || restrictionDays < 1 || restrictionDays > 365) {
+        adv.open = true; field('error').textContent = 'Steam 受限补查缓存有效期必须为 1—365 的整数天。'; return;
+      }
       if (!Number.isFinite(hours) || hours <= 0 || (field('custom-enabled').checked && (!Number.isFinite(rate) || rate <= 0))) {
         log.warn('save.validate', '设置校验失败', { hours, customRateEnabled: field('custom-enabled').checked, rate });
         adv.open = true;
@@ -1153,6 +1159,7 @@
         GM_setValue('sse_cart_enabled', field('cart-enabled').checked);
         GM_setValue('sse_family_enabled', field('family-enabled').checked);
         GM_setValue('sse_restrictions_enabled', field('restrictions-enabled').checked);
+        GM_setValue('sse_restrictions_steam_days', restrictionDays);
         GM_setValue('sse_wishlist_sale_enabled', field('wishlist-sale-enabled').checked);
         GM_setValue('sse_game_hover_enabled', field('game-hover-enabled').checked);
         GM_setValue('sse_family_auto', field('family-auto').checked);
@@ -1368,10 +1375,12 @@
     const target = conversion.setting.regionalDisplayCurrency;
     if (!target || source === target) return original;
     try {
-      const rate = minor === 0 ? 1 : await conversion.getRate(source, target);
+      const quote = minor === 0 ? { rate: 1 } : conversion.getRateQuote ? await conversion.getRateQuote(source, target) : { rate: await conversion.getRate(source, target) };
+      const rate = quote.rate;
       const amount = minor / Math.pow(10, getCurrencyFractionDigits(source)) / rate;
       if (!(rate > 0) || !Number.isFinite(amount)) throw new Error('换算金额无效');
-      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount);
+      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
+        (quote.stale ? '（旧汇率 ' + new Date(quote.updatedAt).toLocaleString() + '）' : '');
     } catch (error) {
       regionalLog.debug('conversion.fallback', '额外地区汇率不可用，显示原币价格', { source, target, error });
       return original;
@@ -2077,7 +2086,25 @@
     class RateManager {
       memoryCache = null;
       pendingRequests = new Map();
-      brokenPairs = new Set();
+      brokenPairs = new Map();
+      refreshAfter = new Map();
+      owner = Math.random().toString(36).slice(2);
+      readState() {
+        try {
+          const value = storage.getObjValue(null, 'Storage:RateRequests', {});
+          return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch (_) { return {}; }
+      }
+      writeState(key, value) {
+        const state = this.readState();
+        if (value) state[key] = value;
+        else if (state[key]?.owner === this.owner) delete state[key];
+        const bounded = Object.fromEntries(Object.entries(state).filter(([pair, entry]) =>
+          /^[A-Z]{3}:[A-Z]{3}$/.test(pair) && Math.max(entry?.retryAt || 0, entry?.leaseUntil || 0) > Date.now()).slice(-1000));
+        try { storage.setObjValue('Storage:RateRequests', bounded); }
+        catch (_) { log.warn('throttle.save', '汇率请求冷却状态无法持久化'); }
+      }
+      quote(cache, stale = false) { return { rate: Number(cache.rate), updatedAt: cache.createdAt, stale }; }
       async getRate4Remote(from, to) {
         const task = log.begin('fetch', { from, to });
         try {
@@ -2085,14 +2112,17 @@
           const rate = response.get(to)?.[from];
           if (!Number.isFinite(Number(rate)) || Number(rate) <= 0) throw new Error(`汇率接口没有返回有效币种对：${from} -> ${to}`);
           task.end('汇率读取成功', { rate });
-          return rate;
+          return Number(rate);
         } catch (error) { task.fail(error); throw error; }
       }
       async getRate(source, target) {
+        return (await this.getQuote(source, target)).rate;
+      }
+      async getQuote(source, target) {
         const from = source || getContext().currentCountyInfo.currencyCode;
         const to = target || getContext().targetCountyInfo.currencyCode;
         const key = `${from}:${to}`;
-        if (this.brokenPairs.has(key)) throw new Error('该币种对的汇率请求已熔断');
+        if (from === to) return { rate: 1, updatedAt: Date.now(), stale: false };
         if (this.pendingRequests.has(key)) {
           log.debug('join', '复用进行中的汇率查询', { from, to });
           return this.pendingRequests.get(key);
@@ -2103,26 +2133,49 @@
             log.debug('cache.load', '汇率缓存已加载', { size: this.memoryCache.caches.size });
           }
           let cache = this.memoryCache.getCache(from, to);
+          // Adopt a newer successful result from another tab before checking cooldown.
+          try {
+            const shared = storage.getObjValue(RateCaches, cacheKey, new RateCaches()).getCache(from, to);
+            if (Number(shared?.createdAt) > Number(cache?.createdAt || 0) && Number.isFinite(Number(shared?.rate)) && Number(shared.rate) > 0) {
+              cache = shared; this.memoryCache.setCache(cache);
+            }
+          } catch (_) {}
           const now = Date.now();
-          if (!cache?.rate || now > cache.createdAt + getSetting().rateCacheExpired) {
+          if (!Number.isFinite(Number(cache?.rate)) || Number(cache?.rate) <= 0 || !Number.isFinite(cache?.createdAt) || cache.createdAt > now) cache = null;
+          if (!cache || now >= cache.createdAt + getSetting().rateCacheExpired) {
+            const state = this.readState()[key];
+            const retryAt = Math.max(this.brokenPairs.get(key) || 0, this.refreshAfter.get(key) || 0, state?.retryAt || 0,
+              state?.owner !== this.owner ? state?.leaseUntil || 0 : 0);
+            if (retryAt > now) {
+              if (cache) return this.quote(cache, true);
+              throw Object.assign(new Error('该币种对的汇率请求已熔断，冷却后可重试'), { kind: 'cooldown', retryAt });
+            }
+            this.writeState(key, { owner: this.owner, leaseUntil: now + 30000 });
             log.debug('cache.miss', '汇率缓存缺失或过期', { from, to });
             try {
               const rate = await this.getRate4Remote(from, to);
-              cache = { from, to, rate, createdAt: now };
+              cache = { from, to, rate, createdAt: Date.now() };
               this.memoryCache.setCache(cache);
               this.saveRateCache();
+              this.brokenPairs.delete(key);
+              this.refreshAfter.delete(key);
             } catch (error) {
               if (error.kind === 'aborted') throw error;
+              const retryAt = Date.now() + 60000;
+              this.refreshAfter.set(key, retryAt);
+              this.writeState(key, { owner: this.owner, retryAt });
               if (cache?.rate) {
-                log.warn('cache.stale', '远程刷新失败，使用旧汇率缓存', { from, to, error });
-                return cache.rate;
+                log.warn('cache.stale', '远程刷新失败，使用旧汇率缓存', { from, to, updatedAt: cache.createdAt, retryAt, error });
+                return this.quote(cache, true);
               }
-              this.brokenPairs.add(key);
+              this.brokenPairs.set(key, retryAt);
               log.error('breaker', '汇率不可用，停止请求该币种对', { from, to, error });
               throw error;
+            } finally {
+              if (this.readState()[key]?.leaseUntil) this.writeState(key, null);
             }
           } else log.debug('cache.hit', '命中汇率缓存', { from, to });
-          return cache.rate;
+          return this.quote(cache);
         })();
         this.pendingRequests.set(key, request);
         try { return await request; }
@@ -2135,16 +2188,29 @@
           this.clear();
           return new RateCaches();
         }
-        return storage.getObjValue(RateCaches, cacheKey, new RateCaches());
+        try {
+          const cached = storage.getObjValue(RateCaches, cacheKey, new RateCaches());
+          return cached?.caches instanceof Map ? cached : new RateCaches();
+        } catch (_) { return new RateCaches(); }
       }
       saveRateCache() {
         if (!this.memoryCache) return;
-        storage.setObjValue(cacheKey, this.memoryCache);
+        // Merge other tabs' pairs rather than overwriting their successful refreshes.
+        try {
+          const shared = storage.getObjValue(RateCaches, cacheKey, new RateCaches());
+          for (const [key, cache] of shared.caches || []) {
+            if ((this.memoryCache.caches.get(key)?.createdAt || 0) < cache.createdAt) this.memoryCache.caches.set(key, cache);
+          }
+          storage.setObjValue(cacheKey, this.memoryCache);
+        } catch (_) { log.warn('cache.save-failed', '汇率已读取，但缓存无法保存'); }
         log.debug('cache.save', '汇率缓存已保存', { size: this.memoryCache.caches.size });
       }
       clear() {
         this.memoryCache = null;
         storage.deleteValue(cacheKey);
+        storage.deleteValue('Storage:RateRequests');
+        this.brokenPairs.clear();
+        this.refreshAfter.clear();
         log.info('cache.clear', '汇率缓存已清除');
       }
       resetBreaker() { this.brokenPairs.clear(); }
@@ -2153,7 +2219,7 @@
   }
 
   // ---- conversion/price-processor.js ----
-  function createPriceProcessor({ countries, countryMap, getSetting, getContext, getRate, isCart }) {
+  function createPriceProcessor({ countries, countryMap, getSetting, getContext, getRate, getRateQuote, isCart }) {
     const log = diagnostics.scope('conversion.prices');
     const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const separators = [...new Set(countries.flatMap(country => [country.decimalSep, country.thousandsSep].filter(Boolean)))];
@@ -2240,20 +2306,22 @@
       const setting = getContext().setting;
       if (setting.useCustomRate) {
         log.debug('custom-rate', '使用自定义汇率', { rate: setting.customRate });
-        currencies.forEach(code => rates.set(code, setting.customRate));
+        currencies.forEach(code => rates.set(code, { rate: setting.customRate }));
       } else {
         await Promise.all(currencies.map(async code => {
-          try { rates.set(code, await getRate(code)); }
+          try { rates.set(code, getRateQuote ? await getRateQuote(code) : { rate: await getRate(code) }); }
           catch (error) { log.error('rate-failed', '价格所需汇率不可用', { currency: code, error }); }
         }));
       }
       let result = text;
       let convertedCount = 0;
       for (const match of matches.sort((a, b) => b.index - a.index)) {
-        const rate = rates.get(match.info.currencyCode);
+        const quote = rates.get(match.info.currencyCode);
+        const rate = quote?.rate;
         if (!rate) continue;
         const converted = Number.parseFloat((match.value / rate).toFixed(2));
-        const formatted = before ? `(${targetSymbol}${converted})` : `(${converted}${targetSymbol})`;
+        const freshness = quote.stale ? ` · 旧汇率 ${new Date(quote.updatedAt).toLocaleString()}` : '';
+        const formatted = before ? `(${targetSymbol}${converted}${freshness})` : `(${converted}${targetSymbol}${freshness})`;
         result = result.substring(0, match.index) + match.raw + formatted + result.substring(match.index + match.length);
         convertedCount++;
       }
@@ -2635,7 +2703,7 @@ afterConvert(elementSnap, result) {
   }
   const PriceProcessor = createPriceProcessor({ countries: countyInfos, countryMap: countyCode2Info,
     getSetting: () => SettingManager.instance.setting, getContext: () => SpcContext.getContext(),
-    getRate: code => RateManager.instance.getRate(code), isCart: isCartPage
+    getRate: code => RateManager.instance.getRate(code), getRateQuote: code => RateManager.instance.getQuote(code), isCart: isCartPage
   });
   class ElementConverter extends AbstractConverter {
     getCssSelectors() {
@@ -2864,6 +2932,7 @@ targets = new Map([
     get recoveryMessage() { return SettingManager.instance.recoveryMessage || ''; },
     countries: countyInfos,
     getRate: (source, target) => RateManager.instance.getRate(source, target),
+    getRateQuote: (source, target) => RateManager.instance.getQuote(source, target),
     save: setting => SettingManager.instance.saveSetting(setting),
     start: initializeConversion
   };
@@ -4400,7 +4469,7 @@ targets = new Map([
 
   function createSteamRestrictionLookup({ read, write, signal, request = url => gmGet(url, { signal }), parse = (html, id) =>
     parseSteamRestriction(new DOMParser().parseFromString(html, 'text/html'), id), now = () => Date.now(),
-    wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)), cacheTtl = 7 * 86400000 }) {
     const log = diagnostics.scope('restrictions.steam');
     const key = 'sse_restrictions_steam_v1';
     const controlKey = 'sse_restrictions_steam_requests_v1';
@@ -4411,6 +4480,8 @@ targets = new Map([
     try { cache = read(key); } catch (_) {}
     if (!cache || typeof cache !== 'object' || Array.isArray(cache)) cache = {};
     let control = {};
+    const ttl = Number.isFinite(cacheTtl) && cacheTtl >= 86400000 && cacheTtl <= 365 * 86400000 ? cacheTtl : 7 * 86400000;
+    const fresh = saved => [0, 1, 2].includes(saved?.status) && Number.isFinite(saved.updated) && now() >= saved.updated && now() - saved.updated < ttl;
     function readControl() {
       try { control = { ...control, ...read(controlKey) }; } catch (_) {}
       return control;
@@ -4427,17 +4498,17 @@ targets = new Map([
     }
     async function lookup(appid) {
       if (!Number.isSafeInteger(appid) || appid <= 0) return null;
-      // Merge other tabs' successful lookups; confirmed results have no expiry or size cap.
+      // Merge other tabs' successful lookups; expired/legacy entries must be rechecked.
       try { cache = { ...cache, ...read(key) }; } catch (_) {}
       const saved = cache[appid];
-      if ([0, 1, 2].includes(saved?.status)) return saved.status;
+      if (fresh(saved)) return saved.status;
       if (pending.has(appid)) return pending.get(appid);
       const attempt = attempted.get(appid);
       if (attempt && now() < attempt.retryAt) return null;
       const run = async () => {
         if (signal?.aborted) return null;
         try { cache = { ...cache, ...read(key) }; } catch (_) {}
-        if ([0, 1, 2].includes(cache[appid]?.status)) return cache[appid].status;
+        if (fresh(cache[appid])) return cache[appid].status;
         if (now() < (readControl().cooldownUntil || 0)) return null;
         const delay = Math.max(0, (control.nextAt || 0) - now());
         if (delay) await wait(delay);
@@ -4476,7 +4547,10 @@ targets = new Map([
       pending.set(appid, promise);
       return promise;
     }
-    return { lookup };
+    return { lookup, getCacheInfo(appid) {
+      const value = cache[appid];
+      return fresh(value) ? { updatedAt: value.updated, expiresAt: value.updated + ttl } : null;
+    } };
   }
 
   // ---- restrictions/index.js ----
@@ -4499,7 +4573,12 @@ targets = new Map([
         const status = data?.get(appid);
         if ([0, 1, 2].includes(status)) return { status, source: 'database' };
         const live = await steam.lookup(appid);
-        if ([0, 1, 2].includes(live)) return { status: live, source: 'steam' };
+        if ([0, 1, 2].includes(live)) {
+          const info = steam.getCacheInfo?.(appid);
+          const expiresAt = info?.expiresAt || now() + 7 * 86400000;
+          retryAt.set(appid, expiresAt);
+          return { status: live, source: 'steam', ...info, expiresAt };
+        }
         retryAt.set(appid, now() + 15 * 60 * 1000);
         diagnostics.scope('restrictions').debug('resolve.unconfirmed', 'Steam 未能确认游戏状态，稍后重试', { appid, databaseStatus: status });
         return status === 3 ? { status: 3, source: 'database' } : null;
@@ -4566,7 +4645,8 @@ targets = new Map([
     const read = key => GM_getValue(key, null);
     const write = (key, value) => GM_setValue(key, value);
     const database = createRestrictionDatabase({ read, write, signal: scope.signal });
-    const resolve = createRestrictionResolver(database, createSteamRestrictionLookup({ read, write, signal: scope.signal }));
+    const days = Number(GM_getValue('sse_restrictions_steam_days', 7));
+    const resolve = createRestrictionResolver(database, createSteamRestrictionLookup({ read, write, signal: scope.signal, cacheTtl: days * 86400000 }));
     const style = createElement('style');
     style.textContent = `
       .sse-restriction-badge{display:inline-block!important;vertical-align:middle;margin-left:6px;padding:2px 5px;border-radius:2px;font:600 11px/1.4 Arial,sans-serif;white-space:nowrap;text-decoration:none!important;letter-spacing:normal;text-shadow:none;pointer-events:none}
@@ -4618,11 +4698,12 @@ targets = new Map([
       if (!scope.active || !title.isConnected || revision !== startedRevision || states.get(title) !== state || restrictionAppId(title) !== appid) return;
       state.pending = false;
       if (!result || result.status === 3) state.retryAt = Date.now() + 15 * 60 * 1000;
+      else if (result.source === 'steam') state.retryAt = result.expiresAt;
       if (!result) return;
       const label = RESTRICTION_LABELS[result.status];
       const badge = createElement('span', label.text, `sse-restriction-badge sse-restriction-${label.className}`);
       badge.setAttribute('data-sse-restriction-appid', String(appid));
-      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店实时查询' : '受限游戏数据库'} · AppID ${appid}`;
+      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店补查缓存' + (result.updatedAt ? '，更新于 ' + new Date(result.updatedAt).toLocaleString() : '') : '受限游戏数据库'} · AppID ${appid}`;
       const existing = title.querySelector('.sse-restriction-badge');
       if (existing) existing.remove();
       prepareRestrictionWishlistTitle(title);

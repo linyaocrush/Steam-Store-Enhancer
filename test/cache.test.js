@@ -7,7 +7,7 @@ test('menu cache clearing removes all persistent caches, retains settings and us
   const values = new Map([
     ['sse_restrictions_database_v1', {}], ['sse_restrictions_steam_v1', {}],
     ['sse_restrictions_steam_requests_v1', {}], ['sse_family_cache_v1', {}], ['sse_family_cache_v2', { accounts: {} }], ['Storage:RateCache', {}],
-    ['Storage:Setting', { test: true }], ['sse_log_level', 'debug'],
+    ['Storage:RateRequests', {}], ['Storage:Setting', { test: true }], ['sse_log_level', 'debug'],
     ['sse_friend_groups_123', { friends: [] }], ['fac_cart', '10']
   ]);
   let reloaded = false;

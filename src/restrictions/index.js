@@ -17,7 +17,12 @@
         const status = data?.get(appid);
         if ([0, 1, 2].includes(status)) return { status, source: 'database' };
         const live = await steam.lookup(appid);
-        if ([0, 1, 2].includes(live)) return { status: live, source: 'steam' };
+        if ([0, 1, 2].includes(live)) {
+          const info = steam.getCacheInfo?.(appid);
+          const expiresAt = info?.expiresAt || now() + 7 * 86400000;
+          retryAt.set(appid, expiresAt);
+          return { status: live, source: 'steam', ...info, expiresAt };
+        }
         retryAt.set(appid, now() + 15 * 60 * 1000);
         diagnostics.scope('restrictions').debug('resolve.unconfirmed', 'Steam 未能确认游戏状态，稍后重试', { appid, databaseStatus: status });
         return status === 3 ? { status: 3, source: 'database' } : null;
@@ -84,7 +89,8 @@
     const read = key => GM_getValue(key, null);
     const write = (key, value) => GM_setValue(key, value);
     const database = createRestrictionDatabase({ read, write, signal: scope.signal });
-    const resolve = createRestrictionResolver(database, createSteamRestrictionLookup({ read, write, signal: scope.signal }));
+    const days = Number(GM_getValue('sse_restrictions_steam_days', 7));
+    const resolve = createRestrictionResolver(database, createSteamRestrictionLookup({ read, write, signal: scope.signal, cacheTtl: days * 86400000 }));
     const style = createElement('style');
     style.textContent = `
       .sse-restriction-badge{display:inline-block!important;vertical-align:middle;margin-left:6px;padding:2px 5px;border-radius:2px;font:600 11px/1.4 Arial,sans-serif;white-space:nowrap;text-decoration:none!important;letter-spacing:normal;text-shadow:none;pointer-events:none}
@@ -136,11 +142,12 @@
       if (!scope.active || !title.isConnected || revision !== startedRevision || states.get(title) !== state || restrictionAppId(title) !== appid) return;
       state.pending = false;
       if (!result || result.status === 3) state.retryAt = Date.now() + 15 * 60 * 1000;
+      else if (result.source === 'steam') state.retryAt = result.expiresAt;
       if (!result) return;
       const label = RESTRICTION_LABELS[result.status];
       const badge = createElement('span', label.text, `sse-restriction-badge sse-restriction-${label.className}`);
       badge.setAttribute('data-sse-restriction-appid', String(appid));
-      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店实时查询' : '受限游戏数据库'} · AppID ${appid}`;
+      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店补查缓存' + (result.updatedAt ? '，更新于 ' + new Date(result.updatedAt).toLocaleString() : '') : '受限游戏数据库'} · AppID ${appid}`;
       const existing = title.querySelector('.sse-restriction-badge');
       if (existing) existing.remove();
       prepareRestrictionWishlistTitle(title);

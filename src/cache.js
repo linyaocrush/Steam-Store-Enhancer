@@ -1,6 +1,6 @@
   const SCRIPT_CACHE_KEYS = Object.freeze([
     'sse_restrictions_database_v1', 'sse_restrictions_steam_v1',
-    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'sse_family_cache_v2', 'Storage:RateCache'
+    'sse_restrictions_steam_requests_v1', 'sse_family_cache_v1', 'sse_family_cache_v2', 'Storage:RateCache', 'Storage:RateRequests'
   ]);
 
   function clearScriptCaches() {

@@ -254,21 +254,26 @@ test('unconfirmed fallback is deduplicated then retried after 15 minutes without
   assert.equal(requests, 2);
 });
 
-test('Steam confirmed cache never expires or evicts older entries and database still has priority', async () => {
+test('expired Steam cache is rechecked with a configurable lifetime and database still has priority', async () => {
   const context = await harness();
   const values = new Map([['sse_restrictions_steam_v1', { 10: { status: 1, updated: 1 } }]]);
   let requests = 0;
+  let time = 365 * 86400000;
   const steam = context.createSteamRestrictionLookup({
     read: key => values.get(key), write: (key, value) => values.set(key, value),
-    now: () => 365 * 86400000, wait: async () => {}, parse: () => 2,
+    now: () => time, cacheTtl: 86400000, wait: async ms => { time += ms; }, parse: () => 2,
     request: async () => { requests++; return ''; }
   });
-  assert.equal(await steam.lookup(10), 1);
+  assert.equal(await steam.lookup(10), 2);
+  assert.equal(await steam.lookup(10), 2);
+  assert.equal(requests, 1);
   await steam.lookup(20);
-  assert.equal(values.get('sse_restrictions_steam_v1')[10].status, 1);
+  assert.equal(values.get('sse_restrictions_steam_v1')[10].status, 2);
+  time += 86400000;
+  assert.equal(await steam.lookup(10), 2);
   const resolve = context.createRestrictionResolver({ load: async () => new Map([[10, 0]]) }, steam);
   assert.equal((await resolve(10)).status, 0);
-  assert.equal(requests, 1);
+  assert.equal(requests, 3);
 });
 
 test('Steam requests start four seconds apart and persisted blocking cooldown prevents queued and reloaded requests', async () => {

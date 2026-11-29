@@ -183,6 +183,13 @@ test('no-quote and failed-request badges never claim a region restriction', asyn
   assert.doesNotMatch(badge.className, /locked/);
 });
 
+test('converted regional prices visibly identify stale rate timestamps', async () => {
+  const { context } = await harness(['regional-prices.js'], {
+    conversion: { setting: { regionalDisplayCurrency: 'CNY' }, getRateQuote: async () => ({ rate: 0.125, stale: true, updatedAt: 1 }) }
+  });
+  assert.match(await context.formatRegionalDisplayPrice(100, 'USD', '$1'), /旧汇率/);
+});
+
 test('regional prices only queue near the viewport and keep shared requests while a viewer remains', async () => {
   let viewport;
   const requests = [];

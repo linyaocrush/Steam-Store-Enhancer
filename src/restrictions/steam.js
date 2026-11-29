@@ -15,7 +15,7 @@
 
   function createSteamRestrictionLookup({ read, write, signal, request = url => gmGet(url, { signal }), parse = (html, id) =>
     parseSteamRestriction(new DOMParser().parseFromString(html, 'text/html'), id), now = () => Date.now(),
-    wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)), cacheTtl = 7 * 86400000 }) {
     const log = diagnostics.scope('restrictions.steam');
     const key = 'sse_restrictions_steam_v1';
     const controlKey = 'sse_restrictions_steam_requests_v1';
@@ -26,6 +26,8 @@
     try { cache = read(key); } catch (_) {}
     if (!cache || typeof cache !== 'object' || Array.isArray(cache)) cache = {};
     let control = {};
+    const ttl = Number.isFinite(cacheTtl) && cacheTtl >= 86400000 && cacheTtl <= 365 * 86400000 ? cacheTtl : 7 * 86400000;
+    const fresh = saved => [0, 1, 2].includes(saved?.status) && Number.isFinite(saved.updated) && now() >= saved.updated && now() - saved.updated < ttl;
     function readControl() {
       try { control = { ...control, ...read(controlKey) }; } catch (_) {}
       return control;
@@ -42,17 +44,17 @@
     }
     async function lookup(appid) {
       if (!Number.isSafeInteger(appid) || appid <= 0) return null;
-      // Merge other tabs' successful lookups; confirmed results have no expiry or size cap.
+      // Merge other tabs' successful lookups; expired/legacy entries must be rechecked.
       try { cache = { ...cache, ...read(key) }; } catch (_) {}
       const saved = cache[appid];
-      if ([0, 1, 2].includes(saved?.status)) return saved.status;
+      if (fresh(saved)) return saved.status;
       if (pending.has(appid)) return pending.get(appid);
       const attempt = attempted.get(appid);
       if (attempt && now() < attempt.retryAt) return null;
       const run = async () => {
         if (signal?.aborted) return null;
         try { cache = { ...cache, ...read(key) }; } catch (_) {}
-        if ([0, 1, 2].includes(cache[appid]?.status)) return cache[appid].status;
+        if (fresh(cache[appid])) return cache[appid].status;
         if (now() < (readControl().cooldownUntil || 0)) return null;
         const delay = Math.max(0, (control.nextAt || 0) - now());
         if (delay) await wait(delay);
@@ -91,5 +93,8 @@
       pending.set(appid, promise);
       return promise;
     }
-    return { lookup };
+    return { lookup, getCacheInfo(appid) {
+      const value = cache[appid];
+      return fresh(value) ? { updatedAt: value.updated, expiresAt: value.updated + ttl } : null;
+    } };
   }

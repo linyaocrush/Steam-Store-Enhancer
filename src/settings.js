@@ -37,6 +37,7 @@
       '<div class="sapx-field"><label class="sapx-label" for="sse-symbol">转换后的货币符号</label><input class="sapx-input" id="sse-symbol" type="text" maxlength="20" /></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-position">货币符号位置</label><select class="sapx-select" id="sse-position"><option value="before">价格之前</option><option value="after">价格之后</option></select></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-cache-hours">汇率缓存有效期（小时）</label><input class="sapx-input" id="sse-cache-hours" type="number" min="0.01" step="any" /></div>' +
+      '<div class="sapx-field"><label class="sapx-label" for="sse-restriction-days">Steam 受限补查缓存有效期（天，1—365）</label><input class="sapx-input" id="sse-restriction-days" type="number" min="1" max="365" step="1" /></div>' +
       '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-custom-enabled" type="checkbox" />使用自定义汇率</label></div>' +
       '<div class="sapx-field"><label class="sapx-label" for="sse-rate">自定义汇率（1 单位目标货币可兑换的原货币数量）</label><input class="sapx-input" id="sse-rate" type="number" min="0.000001" step="any" /></div>' +
       '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-disable-market" type="checkbox" />在市场首页禁用价格转换</label></div>' +
@@ -127,6 +128,7 @@
     field('symbol').value = settings.currencySymbol;
     field('position').value = settings.currencySymbolBeforeValue ? 'before' : 'after';
     field('cache-hours').value = settings.rateCacheExpired / 3600000;
+    field('restriction-days').value = GM_getValue('sse_restrictions_steam_days', 7);
     field('custom-enabled').checked = settings.useCustomRate;
     field('rate').value = settings.customRate;
     field('disable-market').checked = settings.disableOnMarket;
@@ -138,6 +140,10 @@
     root.querySelector('#sapx-save').onclick = () => {
       const hours = Number(field('cache-hours').value);
       const rate = Number(field('rate').value);
+      const restrictionDays = Number(field('restriction-days').value);
+      if (!Number.isInteger(restrictionDays) || restrictionDays < 1 || restrictionDays > 365) {
+        adv.open = true; field('error').textContent = 'Steam 受限补查缓存有效期必须为 1—365 的整数天。'; return;
+      }
       if (!Number.isFinite(hours) || hours <= 0 || (field('custom-enabled').checked && (!Number.isFinite(rate) || rate <= 0))) {
         log.warn('save.validate', '设置校验失败', { hours, customRateEnabled: field('custom-enabled').checked, rate });
         adv.open = true;
@@ -162,6 +168,7 @@
         GM_setValue('sse_cart_enabled', field('cart-enabled').checked);
         GM_setValue('sse_family_enabled', field('family-enabled').checked);
         GM_setValue('sse_restrictions_enabled', field('restrictions-enabled').checked);
+        GM_setValue('sse_restrictions_steam_days', restrictionDays);
         GM_setValue('sse_wishlist_sale_enabled', field('wishlist-sale-enabled').checked);
         GM_setValue('sse_game_hover_enabled', field('game-hover-enabled').checked);
         GM_setValue('sse_family_auto', field('family-auto').checked);

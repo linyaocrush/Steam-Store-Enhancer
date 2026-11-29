@@ -25,10 +25,12 @@
     const target = conversion.setting.regionalDisplayCurrency;
     if (!target || source === target) return original;
     try {
-      const rate = minor === 0 ? 1 : await conversion.getRate(source, target);
+      const quote = minor === 0 ? { rate: 1 } : conversion.getRateQuote ? await conversion.getRateQuote(source, target) : { rate: await conversion.getRate(source, target) };
+      const rate = quote.rate;
       const amount = minor / Math.pow(10, getCurrencyFractionDigits(source)) / rate;
       if (!(rate > 0) || !Number.isFinite(amount)) throw new Error('换算金额无效');
-      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount);
+      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
+        (quote.stale ? '（旧汇率 ' + new Date(quote.updatedAt).toLocaleString() + '）' : '');
     } catch (error) {
       regionalLog.debug('conversion.fallback', '额外地区汇率不可用，显示原币价格', { source, target, error });
       return original;

@@ -362,7 +362,7 @@ afterConvert(elementSnap, result) {
   }
   const PriceProcessor = createPriceProcessor({ countries: countyInfos, countryMap: countyCode2Info,
     getSetting: () => SettingManager.instance.setting, getContext: () => SpcContext.getContext(),
-    getRate: code => RateManager.instance.getRate(code), isCart: isCartPage
+    getRate: code => RateManager.instance.getRate(code), getRateQuote: code => RateManager.instance.getQuote(code), isCart: isCartPage
   });
   class ElementConverter extends AbstractConverter {
     getCssSelectors() {
@@ -591,6 +591,7 @@ targets = new Map([
     get recoveryMessage() { return SettingManager.instance.recoveryMessage || ''; },
     countries: countyInfos,
     getRate: (source, target) => RateManager.instance.getRate(source, target),
+    getRateQuote: (source, target) => RateManager.instance.getQuote(source, target),
     save: setting => SettingManager.instance.saveSetting(setting),
     start: initializeConversion
   };

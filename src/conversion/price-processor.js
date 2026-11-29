@@ -1,4 +1,4 @@
-  function createPriceProcessor({ countries, countryMap, getSetting, getContext, getRate, isCart }) {
+  function createPriceProcessor({ countries, countryMap, getSetting, getContext, getRate, getRateQuote, isCart }) {
     const log = diagnostics.scope('conversion.prices');
     const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const separators = [...new Set(countries.flatMap(country => [country.decimalSep, country.thousandsSep].filter(Boolean)))];
@@ -85,20 +85,22 @@
       const setting = getContext().setting;
       if (setting.useCustomRate) {
         log.debug('custom-rate', '使用自定义汇率', { rate: setting.customRate });
-        currencies.forEach(code => rates.set(code, setting.customRate));
+        currencies.forEach(code => rates.set(code, { rate: setting.customRate }));
       } else {
         await Promise.all(currencies.map(async code => {
-          try { rates.set(code, await getRate(code)); }
+          try { rates.set(code, getRateQuote ? await getRateQuote(code) : { rate: await getRate(code) }); }
           catch (error) { log.error('rate-failed', '价格所需汇率不可用', { currency: code, error }); }
         }));
       }
       let result = text;
       let convertedCount = 0;
       for (const match of matches.sort((a, b) => b.index - a.index)) {
-        const rate = rates.get(match.info.currencyCode);
+        const quote = rates.get(match.info.currencyCode);
+        const rate = quote?.rate;
         if (!rate) continue;
         const converted = Number.parseFloat((match.value / rate).toFixed(2));
-        const formatted = before ? `(${targetSymbol}${converted})` : `(${converted}${targetSymbol})`;
+        const freshness = quote.stale ? ` · 旧汇率 ${new Date(quote.updatedAt).toLocaleString()}` : '';
+        const formatted = before ? `(${targetSymbol}${converted}${freshness})` : `(${converted}${targetSymbol}${freshness})`;
         result = result.substring(0, match.index) + match.raw + formatted + result.substring(match.index + match.length);
         convertedCount++;
       }
