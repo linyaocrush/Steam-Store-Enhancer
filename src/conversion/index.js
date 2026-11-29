@@ -588,6 +588,7 @@ targets = new Map([
   }
   return {
     get setting() { return SettingManager.instance.setting; },
+    get recoveryMessage() { return SettingManager.instance.recoveryMessage || ''; },
     countries: countyInfos,
     getRate: (source, target) => RateManager.instance.getRate(source, target),
     save: setting => SettingManager.instance.saveSetting(setting),

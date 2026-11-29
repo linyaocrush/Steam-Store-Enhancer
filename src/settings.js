@@ -11,6 +11,7 @@
       '<button class="sapx-close" type="button" aria-label="Close">×</button>' +
       '</div>' +
       '<div class="sapx-body">' +
+      '<div class="sapx-error" id="sse-recovery" role="status"></div>' +
       '<div class="sapx-field">' +
       '<div class="sapx-label">额外显示的地区</div>' +
       '<select class="sapx-select" id="sapx-region-select"></select>' +
@@ -94,6 +95,7 @@
     showCode.checked = getShowRegionCode();
     const field = id => root.querySelector('#sse-' + id);
     const settings = conversion.setting;
+    field('recovery').textContent = conversion.recoveryMessage || '';
     const originalCurrency = document.createElement('option');
     originalCurrency.value = '';
     originalCurrency.textContent = '使用地区原币';
