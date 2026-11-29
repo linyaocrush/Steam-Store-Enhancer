@@ -135,7 +135,7 @@ test('regional app prices recognize free games without a price overview', async 
   assert.equal(price?.ok, true);
   assert.equal(price.free, true);
   assert.deepEqual([price.initial, price.final, price.finalFormatted], [0, 0, 'Free']);
-  assert.equal(await context.getPriceForItem(item, cn), null);
+  assert.equal((await context.getPriceForItem(item, cn)).status, 'no-quote');
 });
 
 test('temporary regional network failure is not cached or labeled as confirmed unavailability', async () => {
@@ -149,6 +149,38 @@ test('temporary regional network failure is not cached or labeled as confirmed u
   assert.equal(calls, 2);
   assert.equal(vm.runInContext('priceCache.size', context), 0);
   await settle();
+});
+
+test('business empty results, malformed responses, free apps and priced zero remain distinct', async () => {
+  let block;
+  const { context } = await harness(['network.js', 'regional-prices.js'], {
+    GM_xmlhttpRequest({ onload }) { onload({ status: 200, responseText: JSON.stringify({ 10: block }) }); }
+  });
+  for (const empty of [{ success: false }, { success: true, data: {} }]) {
+    block = empty;
+    assert.equal(await context.getAppPrice('10', 'US', 'USD'), null);
+  }
+  for (const invalid of [undefined, {}, { success: 'false' }, { success: true, data: [] },
+    { success: true, data: { is_free: 'true' } }, { success: true, data: { price_overview: { final: -1 } } }]) {
+    block = invalid;
+    await assert.rejects(context.getAppPrice('10', 'US', 'USD'), error => error.kind === 'invalid-response');
+  }
+  block = { success: true, data: { is_free: true } };
+  assert.equal((await context.getAppPrice('10', 'US', 'USD')).status, 'free');
+  block = { success: true, data: { price_overview: { final: 0, initial: 0, currency: 'USD' } } };
+  assert.equal((await context.getAppPrice('10', 'US', 'USD')).status, 'priced');
+});
+
+test('no-quote and failed-request badges never claim a region restriction', async () => {
+  const { context, document } = await harness(['regional-prices.js'], { MARK_ATTR: 'data-region' });
+  let badge;
+  document.createElement = () => ({ setAttribute() {} });
+  const price = { querySelector: () => badge, appendChild(node) { badge = node; } };
+  context.markRegionalQuoteStatus(price, { id: 'USD' }, 'no-quote');
+  assert.equal(badge.textContent, '未取得报价');
+  context.markRegionalQuoteStatus(price, { id: 'USD' }, 'request-failed');
+  assert.equal(badge.textContent, '价格暂时无法确认');
+  assert.doesNotMatch(badge.className, /locked/);
 });
 
 test('regional prices only queue near the viewport and keep shared requests while a viewer remains', async () => {
