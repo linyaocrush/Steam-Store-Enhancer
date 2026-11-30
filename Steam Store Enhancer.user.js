@@ -313,7 +313,58 @@
 
   // ---- runtime.js ----
   const featureScopes = new Map();
-  const SCRIPT_OWNED_SELECTOR = '#sapx-ui-root, #sapx-cart-summary, #sse-cart-tools, .sse-cart-dialog, #sse-family-dialog, #sse-family-chart-tooltip, #sse-family-nav, #sse-cart-extract, #sse-friend-tools, #sse-game-hover, .sapx-extra-price, .sapx-region-locked, .sse-family-badge, .sse-family-banner, .sse-quick-add, .sse-restriction-badge, .sse-wishlist-sale-expiration';
+  const SCRIPT_OWNED_SELECTOR = '#sapx-ui-root, #sapx-cart-summary, #sse-cart-tools, .sse-cart-dialog, #sse-family-dialog, #sse-family-chart-tooltip, #sse-family-nav, #sse-cart-extract, #sse-friend-tools, #sse-game-hover, .sapx-extra-price, .sapx-region-status, .sapx-region-locked, .sse-family-badge, .sse-family-banner, .sse-quick-add, .sse-restriction-badge, .sse-wishlist-sale-expiration';
+
+  const modalFocusStack = [];
+  function activateModalFocus(panel, { onClose, initialFocus } = {}) {
+    const opener = document.activeElement;
+    const previousTabindex = panel.getAttribute?.('tabindex');
+    panel.setAttribute('tabindex', '-1');
+    const visible = element => element?.isConnected && !element.disabled && !element.closest('[hidden], [inert]') &&
+      element.getClientRects().length > 0 && window.getComputedStyle(element).visibility !== 'hidden';
+    const items = () => [...panel.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]')]
+      .filter(element => element.tabIndex >= 0 && visible(element));
+    const focus = () => (visible(initialFocus) ? initialFocus : items()[0] || panel).focus?.({ preventScroll: true });
+    const entry = { panel, focus };
+    const top = () => modalFocusStack.at(-1) === entry;
+    const keydown = event => {
+      if (!top()) return;
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopImmediatePropagation(); onClose?.();
+      } else if (event.key === 'Tab') {
+        const controls = items();
+        const current = controls.indexOf(document.activeElement);
+        if (!controls.length || current < 0 || (event.shiftKey ? current === 0 : current === controls.length - 1)) {
+          event.preventDefault();
+          (controls.length ? controls[event.shiftKey ? controls.length - 1 : 0] : panel).focus({ preventScroll: true });
+        }
+      }
+    };
+    const focusin = event => { if (top() && !panel.contains(event.target)) focus(); };
+    modalFocusStack.push(entry);
+    document.addEventListener('keydown', keydown, true);
+    document.addEventListener('focusin', focusin, true);
+    focus();
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const wasTop = top();
+      modalFocusStack.splice(modalFocusStack.indexOf(entry), 1);
+      document.removeEventListener('keydown', keydown, true);
+      document.removeEventListener('focusin', focusin, true);
+      if (previousTabindex == null) panel.removeAttribute('tabindex'); else panel.setAttribute('tabindex', previousTabindex);
+      if (!wasTop) return;
+      const parent = modalFocusStack.at(-1);
+      if (visible(opener) && (!parent || parent.panel.contains(opener))) opener.focus({ preventScroll: true });
+      else if (parent) parent.focus();
+      else {
+        const previous = document.body.getAttribute('tabindex');
+        document.body.setAttribute('tabindex', '-1'); document.body.focus({ preventScroll: true });
+        if (previous == null) document.body.removeAttribute('tabindex'); else document.body.setAttribute('tabindex', previous);
+      }
+    };
+  }
 
   function isStorePageReady() {
     const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
@@ -992,6 +1043,11 @@
   }
 
   // ---- settings.js ----
+  let settingsModalFocus;
+  function closeSettingsUI(root) {
+    root.classList.remove('sapx-open');
+    settingsModalFocus?.(); settingsModalFocus = null;
+  }
   function ensureSettingsUI() {
     let root = document.getElementById(UI_ROOT_ID);
     if (root) return root;
@@ -1050,7 +1106,7 @@
       '</div>' +
       '</div>';
     document.documentElement.appendChild(root);
-    const close = () => { root.classList.remove('sapx-open'); };
+    const close = () => closeSettingsUI(root);
     root.querySelector('.sapx-backdrop').addEventListener('click', close);
     root.querySelector('.sapx-close').addEventListener('click', close);
     root.querySelector('#sapx-cancel').addEventListener('click', close);
@@ -1067,7 +1123,6 @@
         root.querySelector('#sse-error').textContent = '日志复制失败，请重试。';
       }
     });
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root.classList.contains('sapx-open')) close(); }, { passive: true });
     return root;
   }
 
@@ -1180,6 +1235,7 @@
       }
     };
     root.classList.add('sapx-open');
+    if (!settingsModalFocus) settingsModalFocus = activateModalFocus(root.querySelector('.sapx-panel'), { initialFocus: select, onClose: () => closeSettingsUI(root) });
     select.focus();
   }
 
@@ -3000,6 +3056,7 @@ targets = new Map([
     let accountId = '';
     let root = null;
     let dialog = null;
+    let releaseDialogFocus;
     let notice = '';
     let resolvedIdentity;
     let refreshTimer;
@@ -3177,8 +3234,13 @@ targets = new Map([
       root.addEventListener('click', event => { if (event.target === root) close(); });
       document.documentElement.appendChild(root);
       mountDialog();
+      releaseDialogFocus = activateModalFocus(dialog.panel, { initialFocus: dialog.scanButton, onClose: close });
     }
-    function close() { if (root) log.debug('panel.close', '关闭家庭库管理'); hideChartTooltip(); root?.remove(); root = null; dialog = null; }
+    function close() {
+      if (root) log.debug('panel.close', '关闭家庭库管理');
+      hideChartTooltip(); root?.remove(); root = null; dialog = null;
+      releaseDialogFocus?.(); releaseDialogFocus = null;
+    }
     let chartTooltip = null;
     let tooltipSize;
     let tooltipContent;
@@ -3259,7 +3321,6 @@ targets = new Map([
       if (label.textContent !== count) label.textContent = count;
       control.title = '查看家庭库贡献统计、最近购入与扫描管理';
     }
-    scope.listen(window, 'keydown', event => { if (event.key === 'Escape') close(); });
     function mountDialog() {
       const panel = createElement('div', undefined, 'sse-family-window');
       panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Steam 家庭库');
@@ -3655,6 +3716,7 @@ targets = new Map([
     }
 
     function chooseOption(options, title = text('选择购买版本', 'Choose an edition')) {
+      if (!scope.active) return Promise.resolve(null);
       log.debug('option.open', '等待选择', { options: options.length });
       return new Promise(resolve => {
         const overlay = document.createElement('div');
@@ -3662,20 +3724,24 @@ targets = new Map([
         const panel = document.createElement('div');
         panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-label', title);
         const heading = document.createElement('h3');
         heading.textContent = title;
         panel.appendChild(heading);
-        let dispose;
-        const close = value => { log.debug('option.close', value ? '已选择选项' : '已取消选择'); overlay.remove(); window.removeEventListener('keydown', escape); if (dispose) scope.release(dispose); resolve(value); };
-        const escape = event => { if (event.key === 'Escape') close(null); };
+        let dispose, releaseFocus, closed = false;
+        const close = value => {
+          if (closed) return;
+          closed = true;
+          log.debug('option.close', value ? '已选择选项' : '已取消选择');
+          overlay.remove(); releaseFocus?.(); if (dispose) scope.release(dispose); resolve(value);
+        };
         for (const option of options) panel.appendChild(button((option.purchase_option_name || '') + ' · ' + (option.formatted_final_price || ''), () => close(option)));
         panel.appendChild(button(text('取消', 'Cancel'), () => close(null)));
         overlay.appendChild(panel);
         overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
-        window.addEventListener('keydown', escape);
         dispose = scope.own(() => close(null));
         document.body.appendChild(overlay);
-        panel.querySelector('button').focus();
+        releaseFocus = activateModalFocus(panel, { initialFocus: panel.querySelector('button'), onClose: () => close(null) });
       });
     }
 
