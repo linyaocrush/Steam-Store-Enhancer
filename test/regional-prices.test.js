@@ -120,6 +120,15 @@ test('regional app prices recognize free games without a price overview', async 
   const { context } = await harness(['network.js', 'regional-prices.js'], {
     GM_xmlhttpRequest({ url, onload }) {
       const params = new URL(url).searchParams;
+      if (params.has('input_json')) {
+        const payload = JSON.parse(params.get('input_json'));
+        assert.deepEqual(payload.ids, [{ appid: 1599340 }]);
+        assert.equal(payload.context.country_code, 'CN');
+        onload({ status: 200, responseText: JSON.stringify({ response: { store_items: [
+          { id: 1599340, success: 15, unvailable_for_country_restriction: true }
+        ] } }) });
+        return;
+      }
       const hasBasic = params.get('filters')?.split(',').includes('basic');
       const block = params.get('cc') === 'CN' ? { success: false } : {
         success: true, data: hasBasic ? { is_free: true } : []
@@ -135,7 +144,94 @@ test('regional app prices recognize free games without a price overview', async 
   assert.equal(price?.ok, true);
   assert.equal(price.free, true);
   assert.deepEqual([price.initial, price.final, price.finalFormatted], [0, 0, 'Free']);
-  assert.equal((await context.getPriceForItem(item, cn)).status, 'no-quote');
+  assert.equal((await context.getPriceForItem(item, cn)).status, 'region-locked');
+});
+
+test('apps without a quote use explicit country restrictions and free flags from StoreBrowse', async () => {
+  let block = { success: false };
+  let storeItem;
+  const { context } = await harness(['network.js', 'regional-prices.js'], {
+    GM_xmlhttpRequest({ url, onload }) {
+      const data = url.includes('/appdetails') ? { 10: block } : {
+        response: { store_items: storeItem ? [storeItem] : [] }
+      };
+      onload({ status: 200, responseText: JSON.stringify(data) });
+    }
+  });
+  for (const appBlock of [{ success: false }, { success: true, data: { is_free: false } }]) {
+    block = appBlock;
+    for (const missing of [undefined, { id: 10, success: 15 }, { id: 10, success: 1, is_free: false }]) {
+      storeItem = missing;
+      assert.equal(await context.getAppPrice('10', 'CN', 'CNY'), null);
+    }
+    storeItem = { id: 10, success: 1, is_free: true };
+    const free = await context.getAppPrice('10', 'CN', 'CNY');
+    assert.equal(free.status, 'free');
+    assert.deepEqual([free.initial, free.final, free.finalFormatted], [0, 0, 'Free']);
+    storeItem = { id: 10, success: 15, is_free: true, unvailable_for_country_restriction: true };
+    const locked = await context.getAppPrice('10', 'CN', 'CNY');
+    assert.equal(locked.ok, false);
+    assert.equal(locked.status, 'region-locked');
+    for (const invalid of [{ id: 10, is_free: 'true' }, { id: 10, unvailable_for_country_restriction: 'true' }]) {
+      storeItem = invalid;
+      await assert.rejects(context.getAppPrice('10', 'CN', 'CNY'), error => error.kind === 'invalid-response');
+    }
+  }
+});
+
+test('packages and bundles distinguish region locks, free items, and ordinary missing quotes', async () => {
+  let storeItem;
+  let fallbackCalls = 0;
+  const { context } = await harness(['network.js', 'regional-prices.js'], {
+    GM_xmlhttpRequest({ url, onload }) {
+      if (url.includes('/packagedetails')) {
+        fallbackCalls++;
+        onload({ status: 200, responseText: JSON.stringify({ 10: { success: false } }) });
+        return;
+      }
+      const payload = JSON.parse(new URL(url).searchParams.get('input_json'));
+      assert.equal(payload.context.country_code, 'CN');
+      assert.ok(payload.ids[0].packageid === 10 || payload.ids[0].bundleid === 10);
+      onload({ status: 200, responseText: JSON.stringify({ response: { store_items: [storeItem] } }) });
+    }
+  });
+  for (const getPrice of [context.getPackagePrice, context.getBundlePrice]) {
+    storeItem = { id: 10, is_free: true, unvailable_for_country_restriction: true };
+    const locked = await getPrice('10', 'CN', 'CNY');
+    assert.equal(locked.ok, false);
+    assert.equal(locked.status, 'region-locked');
+    storeItem = { id: 10, is_free: true };
+    const free = await getPrice('10', 'CN', 'CNY');
+    assert.equal(free.status, 'free');
+    assert.equal(free.final, 0);
+    assert.equal(fallbackCalls, 0);
+  }
+  storeItem = { id: 10, success: 15 };
+  assert.equal(await context.getPackagePrice('10', 'CN', 'CNY'), null);
+  assert.equal(await context.getBundlePrice('10', 'CN', 'CNY'), null);
+  assert.equal(fallbackCalls, 1);
+});
+
+test('regional candidates prefer valid prices, cache confirmed locks, and preserve request failures', async () => {
+  const calls = [];
+  const { context } = await harness(['network.js', 'regional-prices.js']);
+  context.requestPrice = async (id, cc) => {
+    calls.push(cc);
+    if (cc === 'offline') throw Error('offline');
+    if (cc === 'empty') return null;
+    if (cc === 'locked') return { ok: false, status: 'region-locked' };
+    return { ok: true, currency: 'EUR', final: 100, initial: 100 };
+  };
+  vm.runInContext('getAppPrice = requestPrice;', context);
+  const region = ccCandidates => ({ id: 'EUR', currency: 'EUR', ccCandidates });
+  const item = id => ({ type: 'app', id: String(id) });
+  assert.equal((await context.getPriceForItem(item(10), region(['locked', 'priced']))).ok, true);
+  assert.equal((await context.getPriceForItem(item(20), region(['empty', 'locked']))).status, 'region-locked');
+  const callCount = calls.length;
+  assert.equal((await context.getPriceForItem(item(20), region(['empty', 'locked']))).status, 'region-locked');
+  assert.equal(calls.length, callCount);
+  await assert.rejects(context.getPriceForItem(item(30), region(['locked', 'offline'])), /offline/);
+  assert.equal(vm.runInContext("priceCache.has('app:30:EUR')", context), false);
 });
 
 test('temporary regional network failure is not cached or labeled as confirmed unavailability', async () => {
@@ -154,7 +250,10 @@ test('temporary regional network failure is not cached or labeled as confirmed u
 test('business empty results, malformed responses, free apps and priced zero remain distinct', async () => {
   let block;
   const { context } = await harness(['network.js', 'regional-prices.js'], {
-    GM_xmlhttpRequest({ onload }) { onload({ status: 200, responseText: JSON.stringify({ 10: block }) }); }
+    GM_xmlhttpRequest({ url, onload }) {
+      onload({ status: 200, responseText: JSON.stringify(url.includes('/appdetails')
+        ? { 10: block } : { response: { store_items: [] } }) });
+    }
   });
   for (const empty of [{ success: false }, { success: true, data: {} }]) {
     block = empty;
@@ -171,16 +270,110 @@ test('business empty results, malformed responses, free apps and priced zero rem
   assert.equal((await context.getAppPrice('10', 'US', 'USD')).status, 'priced');
 });
 
-test('no-quote and failed-request badges never claim a region restriction', async () => {
-  const { context, document } = await harness(['regional-prices.js'], { MARK_ATTR: 'data-region' });
+test('only confirmed region locks use the red lock badge and status changes clear its styling', async () => {
+  const { context, document } = await harness(['styles.js', 'regional-prices.js'], {
+    MARK_ATTR: 'data-region', STYLE_ID: 'prices', UI_STYLE_ID: 'settings', UI_ROOT_ID: 'ui'
+  });
   let badge;
+  const styles = [];
+  document.getElementById = () => null;
+  document.head = { appendChild: node => styles.push(node) };
   document.createElement = () => ({ setAttribute() {} });
   const price = { querySelector: () => badge, appendChild(node) { badge = node; } };
+  context.addStyle();
+  assert.match(styles[0].textContent, /\.sapx-region-locked\{[^}]*color:#e46767!important/);
+  assert.ok(styles[0].textContent.indexOf('.sapx-region-locked{') > styles[0].textContent.indexOf('.sapx-region-status{'));
+  context.markRegionalQuoteStatus(price, { id: 'USD' }, 'region-locked');
+  assert.equal(badge.textContent, '锁区');
+  assert.equal(badge.className, 'sapx-region-status sapx-region-locked');
   context.markRegionalQuoteStatus(price, { id: 'USD' }, 'no-quote');
   assert.equal(badge.textContent, '未取得报价');
+  assert.doesNotMatch(badge.className, /locked/);
   context.markRegionalQuoteStatus(price, { id: 'USD' }, 'request-failed');
   assert.equal(badge.textContent, '价格暂时无法确认');
   assert.doesNotMatch(badge.className, /locked/);
+});
+
+test('displayed prices distinguish locks, free games and missing quotes when a card is reused', async () => {
+  let appId = '10';
+  let requests = 0;
+  const children = [];
+  const { context, document } = await harness(['network.js', 'regional-prices.js'], {
+    isCartPage: () => false, getShowRegionCode: () => true,
+    getTargetRegion: () => ({ id: 'CNY', short: 'CN', currency: 'CNY', ccCandidates: ['CN'] }),
+    EXTRA_CLASS: 'sapx-extra-price', MARK_ATTR: 'data-region',
+    GM_xmlhttpRequest({ url, onload }) {
+      requests++;
+      const params = new URL(url).searchParams;
+      let data;
+      if (params.has('appids')) {
+        const id = params.get('appids');
+        data = { [id]: id === '20' ? { success: true, data: { is_free: true } } : { success: false } };
+      } else {
+        const id = JSON.parse(params.get('input_json')).ids[0].appid;
+        data = id === 40 ? {} : { response: { store_items: [
+          { id, success: 15, unvailable_for_country_restriction: id === 10 }
+        ] } };
+      }
+      onload({ status: 200, responseText: JSON.stringify(data) });
+    }
+  });
+  document.createElement = () => {
+    const attributes = new Map();
+    return {
+      style: {}, className: '', setAttribute: (key, value) => attributes.set(key, value),
+      getAttribute: key => attributes.get(key), remove() { children.splice(children.indexOf(this), 1); }
+    };
+  };
+  const priceEl = {
+    nodeType: 1, isConnected: true, textContent: '$10.00', classList: { contains: () => false },
+    closest: selector => selector === 'a[href]' ? { getAttribute: () => '/app/' + appId + '/' } : null,
+    querySelector: selector => children.find(node => node.className.split(' ').includes(selector.slice(1))),
+    querySelectorAll: () => [...children], appendChild: node => children.push(node)
+  };
+  for (const [id, text, locked] of [
+    ['10', '锁区', true], ['20', '(CN Free)', false],
+    ['30', '未取得报价', false], ['40', '价格暂时无法确认', false]
+  ]) {
+    appId = id;
+    await context.enhancePriceElement(priceEl, 'final');
+    assert.equal(children.length, 1);
+    assert.equal(children[0].textContent, text);
+    assert.equal(children[0].className.includes('sapx-region-locked'), locked);
+    const requestCount = requests;
+    await context.enhancePriceElement(priceEl, 'final');
+    assert.equal(requests, requestCount);
+  }
+});
+
+test('cart summary counts region locks separately from free, missing and failed prices', async () => {
+  const rows = [10, 20, 30, 40].map(id => cartRow('/app/' + id + '/'));
+  const totalRow = { isConnected: true };
+  const total = { getClientRects: () => [1], closest: () => totalRow };
+  const box = { isConnected: true, innerHTML: '' };
+  const { context, document } = await harness(['regional-prices.js'], {
+    isCartPage: () => true, CART_SUMMARY_ID: 'summary', getShowRegionCode: () => true,
+    getTargetRegion: () => ({ id: 'CNY', short: 'CN', currency: 'CNY' })
+  });
+  document.querySelectorAll = selector => selector.includes('role="button"') ? rows : [total];
+  document.getElementById = () => box;
+  context.requestPrice = async item => {
+    if (item.id === '10') return { ok: false, status: 'region-locked' };
+    if (item.id === '20') return { ok: true, status: 'free', free: true, final: 0 };
+    if (item.id === '30') return { ok: false, status: 'no-quote' };
+    throw Error('offline');
+  };
+  vm.runInContext('getPriceForItem = requestPrice;', context);
+  await context.updateCartSummary();
+  assert.match(box.innerHTML, /已确认小计.*0\.00/);
+  assert.match(box.innerHTML, /sapx-warn">目标地区有 1 项锁区，未计入小计/);
+  assert.match(box.innerHTML, /目标地区有 1 项未取得报价，未计入小计/);
+  assert.match(box.innerHTML, /有 1 项价格暂时无法确认，未计入小计/);
+  rows.splice(1);
+  await context.updateCartSummary();
+  assert.match(box.innerHTML, /sapx-value">—/);
+  assert.match(box.innerHTML, /有 1 项锁区/);
+  assert.doesNotMatch(box.innerHTML, /0\.00|未取得报价|暂时无法确认/);
 });
 
 test('converted regional prices visibly identify stale rate timestamps', async () => {

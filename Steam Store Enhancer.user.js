@@ -985,8 +985,8 @@
       style.textContent =
         '.sapx-extra-price{margin-left:6px;font-size:0.9em;opacity:1;white-space:nowrap;pointer-events:none;color:#67c1f5;display:inline-block;font-weight:normal;text-decoration:none!important}' +
         '.sapx-extra-price::before,.sapx-extra-price::after{content:none!important;display:none!important}' +
-        '.sapx-region-locked{display:inline-block;margin-left:6px;color:#e46767!important;font-size:0.9em;font-weight:700;white-space:nowrap;pointer-events:none}' +
         '.sapx-region-status{display:inline-block;margin-left:6px;color:#acb2b8;font-size:0.9em;font-weight:normal;white-space:nowrap;pointer-events:none}' +
+        '.sapx-region-locked{display:inline-block;margin-left:6px;color:#e46767!important;font-size:0.9em;font-weight:700;white-space:nowrap;pointer-events:none}' +
         'strike .sapx-extra-price,.discount_original_price .sapx-extra-price,.StoreOriginalPrice .sapx-extra-price{opacity:0.65;font-size:0.85em;color:#acb2b8;text-decoration:none!important}' +
         '#sapx-cart-summary{margin-top:8px;margin-bottom:8px;padding:8px 0;border-top:1px solid rgba(255,255,255,0.1);color:#c6d4df;font-size:12px;line-height:1.4}' +
         '#sapx-cart-summary .sapx-row{display:flex;justify-content:space-between;gap:8px;align-items:center}' +
@@ -1481,6 +1481,29 @@
     };
   }
 
+  function regionalStoreItemStatus(item, currency) {
+    if (!item) return null;
+    for (const field of ['unvailable_for_country_restriction', 'is_free']) {
+      if (item[field] != null && typeof item[field] !== 'boolean') throw invalidResponse('商品可用状态无效');
+    }
+    // Steam's field name is misspelled. Check it before is_free: free games can also be region locked.
+    if (item.unvailable_for_country_restriction === true) return { ok: false, status: 'region-locked' };
+    if (item.is_free === true) return { ...normalizePrice({ currency, final: 0, initial: 0,
+      finalFormatted: 'Free', initialFormatted: 'Free' }), status: 'free', free: true };
+    return null;
+  }
+
+  async function getRegionalStoreItem(type, id, cc, signal, pending) {
+    const payload = {
+      ids: [{ [itemField({ type, id })]: parseInt(id, 10) }],
+      context: { language: 'schinese', country_code: cc, steam_realm: 1 },
+      data_request: { include_all_purchase_options: true }
+    };
+    const url = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(payload));
+    const text = await requestRegionalPrice(url, signal, pending);
+    return validateStoreItems(JSON.parse(text))[0] || null;
+  }
+
   function requestRegionalPrice(url, signal, pending) {
     const controller = pending?.queueController;
     if (pending && !pending.eager && !pending.viewers.size) {
@@ -1501,13 +1524,13 @@
     const parsed = JSON.parse(text);
     const block = parsed && parsed[String(appid)];
     if (!block || typeof block.success !== 'boolean') throw invalidResponse('商品详情响应结构无效');
-    if (!block.success) return null;
+    if (!block.success) return regionalStoreItemStatus(await getRegionalStoreItem('app', appid, cc, signal, pending), currencyFallback);
     const data = block.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalidResponse('商品详情数据无效');
     if (data.is_free != null && typeof data.is_free !== 'boolean') throw invalidResponse('免费商品标记无效');
     if (data.is_free === true) return { ...normalizePrice({ currency: currencyFallback, final: 0, initial: 0, finalFormatted: 'Free', initialFormatted: 'Free' }), status: 'free', free: true };
     const po = data.price_overview;
-    if (!po) return null;
+    if (!po) return regionalStoreItemStatus(await getRegionalStoreItem('app', appid, cc, signal, pending), currencyFallback);
     return normalizePrice({
       currency: po.currency,
       final: steamCentsToMinor(po.final, po.currency),
@@ -1520,17 +1543,10 @@
 
   async function getPackagePrice(packageid, cc, currencyFallback, signal = regionalScope?.signal, pending) {
     try {
-      const payload = {
-        ids: [{ packageid: parseInt(packageid, 10) }],
-        context: { language: 'schinese', country_code: cc, steam_realm: 1 },
-        data_request: { include_all_purchase_options: true }
-      };
-      const url = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(payload));
-      const text = await requestRegionalPrice(url, signal, pending);
-      const parsed = JSON.parse(text);
-      const items = validateStoreItems(parsed);
-      if (items && items.length > 0) {
-        const item = items[0];
+      const item = await getRegionalStoreItem('package', packageid, cc, signal, pending);
+      if (item) {
+        const status = regionalStoreItemStatus(item, currencyFallback);
+        if (status) return status;
         let po = item.best_purchase_option;
         if (!po && item.purchase_options && item.purchase_options.length > 0) {
           po = item.purchase_options.find(o => o.final_price_in_cents !== undefined) || item.purchase_options[0];
@@ -1579,24 +1595,10 @@
   }
 
   async function getBundlePrice(bundleid, cc, currencyFallback, signal = regionalScope?.signal, pending) {
-    const payload = {
-      ids: [{ bundleid: parseInt(bundleid, 10) }],
-      context: {
-        language: 'schinese',
-        country_code: cc,
-        steam_realm: 1
-      },
-      data_request: {
-        include_all_purchase_options: true
-      }
-    };
-    const url = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(payload));
-    const text = await requestRegionalPrice(url, signal, pending);
-    const parsed = JSON.parse(text);
-    const items = validateStoreItems(parsed);
-    if (!items || !items.length) return null;
-
-    const item = items[0];
+    const item = await getRegionalStoreItem('bundle', bundleid, cc, signal, pending);
+    if (!item) return null;
+    const status = regionalStoreItemStatus(item, currencyFallback);
+    if (status) return status;
     let po = item.best_purchase_option;
     if (!po && item.purchase_options && item.purchase_options.length > 0) {
       po = item.purchase_options.find(o => o.final_price_in_cents !== undefined) || item.purchase_options[0];
@@ -1665,6 +1667,7 @@
     const task = regionalLog.begin('price.fetch', { item: key });
     const scope = regionalScope;
     let failure;
+    let unavailable = { ok: false, status: 'no-quote' };
     for (const cc of region.ccCandidates) {
       task.debug('candidate', '读取候选地区', { cc });
       try {
@@ -1674,6 +1677,7 @@
         else if (item.type === 'package') res = await getPackagePrice(item.id, cc, region.currency, scope?.signal, pending);
         else if (item.type === 'bundle') res = await getBundlePrice(item.id, cc, region.currency, scope?.signal, pending);
         if (scope?.active === false) throw requestError('aborted', '价格查询已取消');
+        if (res?.status === 'region-locked') unavailable = res;
         if (res && res.ok) {
           if (item.type === 'bundle' || !res.currency || res.currency === region.currency) {
             cacheSet(key, res);
@@ -1688,9 +1692,8 @@
       }
     }
     if (failure) { task.fail(failure); throw failure; }
-    const unavailable = { ok: false, status: 'no-quote' };
     cacheSet(key, unavailable);
-    task.end('没有可用地区价格', { item: key, available: false });
+    task.end('没有可用地区价格', { item: key, available: false, status: unavailable.status });
     return unavailable;
   }
 
@@ -1734,10 +1737,11 @@
     let badge = priceEl.querySelector('.sapx-region-status');
     if (!badge) {
       badge = document.createElement('span');
-      badge.className = 'sapx-region-status';
       priceEl.appendChild(badge);
     }
-    badge.textContent = status === 'request-failed' ? '价格暂时无法确认' : '未取得报价';
+    const locked = status === 'region-locked';
+    badge.className = 'sapx-region-status' + (locked ? ' sapx-region-locked' : '');
+    badge.textContent = locked ? '锁区' : status === 'request-failed' ? '价格暂时无法确认' : '未取得报价';
     badge.setAttribute(MARK_ATTR, region.id);
     quoteStatusTimes.set(badge, Date.now() + (status === 'request-failed' ? 30000 : CACHE_TTL_MS));
   }
@@ -1808,7 +1812,7 @@
     enhancedItems.set(priceEl, identity);
     if (!price || !price.ok) {
       markRegionalQuoteStatus(priceEl, region, price?.status);
-      regionalLog.debug('render.no-quote', '未取得地区报价，不推断地区限制', { item, region: region.id, status: price?.status });
+      regionalLog.debug('render.no-quote', '地区报价状态已显示', { item, region: region.id, status: price?.status });
       return;
     }
     priceEl.querySelector('.sapx-region-locked')?.remove();
@@ -1848,6 +1852,7 @@
 
     let sumMinor = 0;
     let missingCount = 0;
+    let lockedCount = 0;
 
     const refs = items.map(inferCartItem);
     const results = await Promise.all(refs.map(async item => {
@@ -1869,7 +1874,8 @@
         priced++;
         if (result.price.completion) completionCount++;
         if (result.price.fullBundle) fullBundleCount++;
-      } else if (result.price === null || result.price?.status === 'no-quote') missingCount++;
+      } else if (result.price?.status === 'region-locked') lockedCount++;
+      else if (result.price === null || result.price?.status === 'no-quote') missingCount++;
     }
 
     const totalText = priced ? await formatRegionalDisplayPrice(sumMinor, region.currency, formatMinorToCurrency(sumMinor, region.currency)) : '—';
@@ -1891,6 +1897,7 @@
     const label = getShowRegionCode() ? title + ' (' + region.short + ')' : title;
 
     let html = '<div class="sapx-row"><div class="sapx-label">' + label + '：</div><div class="sapx-value">' + totalText + '</div></div>';
+    if (lockedCount > 0) html += '<div class="sapx-warn">目标地区有 ' + lockedCount + ' 项锁区，未计入小计</div>';
     if (missingCount > 0) html += '<div class="sapx-warn">目标地区有 ' + missingCount + ' 项未取得报价，未计入小计</div>';
     if (unknownCount > 0) html += '<div class="sapx-warn">有 ' + unknownCount + ' 项价格暂时无法确认，未计入小计</div>';
     if (completionCount > 0) html += '<div class="sapx-warn">含 ' + completionCount + ' 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准</div>';
@@ -1904,6 +1911,7 @@
       completion: completionCount,
       unidentified,
       failed,
+      locked: lockedCount,
       missing: missingCount
     });
   }

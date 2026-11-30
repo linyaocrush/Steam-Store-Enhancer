@@ -43,7 +43,6 @@ test('shared session and DOM helpers are used by feature modules', async () => {
   const processor = await readFile(new URL('../src/conversion/price-processor.js', import.meta.url), 'utf8');
   assert.ok(processor.includes('cart || (country.code !== countryCode'));
   const regional = await readFile(new URL('../src/regional-prices.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(regional, /badge\.textContent = '锁区'/);
   assert.match(regional, /function scanCartFallback/);
   assert.match(regional, /预计总额/);
   assert.ok(regional.includes('.i1XZFikuzME- .n9HLAjXXhvI-'));

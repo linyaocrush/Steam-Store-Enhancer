@@ -9,7 +9,7 @@
 - `network.js`：读请求队列、超时与取消；写请求不自动重试。
 - `logging/`：独立日志等级、脱敏、有限内存记录；通过 `diagnostics.scope(name)` 获取日志器，`begin(step)` 关联一次操作。不要记录令牌、Cookie 或完整带凭据 URL。
 - `conversion/`：设置容错、汇率缓存和冷却、价格文本处理。
-- `regional-prices.js` / `bundle-prices.js`：地区报价、账号补齐估算和已确认小计。业务空结果不代表锁区。
+- `regional-prices.js` / `bundle-prices.js`：地区报价、账号补齐估算和已确认小计。应用无报价时补查 StoreBrowse，以 `unvailable_for_country_restriction` 明确标记判断锁区，优先于免费标记；套餐和捆绑包共用该状态判断。锁区显示红字并单独计数，免费按零元计入，普通无报价和请求失败分别处理。
 - `cart-tools.js`：快速加购与购物车读写；批量结果逐项保留，不确定写入先核对服务端。
 - `family-library.js` / `friend-tools.js`：账号隔离的家庭缓存、好友页工具和可停止留言。
 - `restrictions/`：数据库与 Steam 补查；补查有效期、串行间隔和持久冷却。
