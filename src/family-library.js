@@ -55,6 +55,7 @@
     let accountId = '';
     let root = null;
     let dialog = null;
+    let releaseDialogFocus;
     let notice = '';
     let resolvedIdentity;
     let refreshTimer;
@@ -232,8 +233,13 @@
       root.addEventListener('click', event => { if (event.target === root) close(); });
       document.documentElement.appendChild(root);
       mountDialog();
+      releaseDialogFocus = activateModalFocus(dialog.panel, { initialFocus: dialog.scanButton, onClose: close });
     }
-    function close() { if (root) log.debug('panel.close', '关闭家庭库管理'); hideChartTooltip(); root?.remove(); root = null; dialog = null; }
+    function close() {
+      if (root) log.debug('panel.close', '关闭家庭库管理');
+      hideChartTooltip(); root?.remove(); root = null; dialog = null;
+      releaseDialogFocus?.(); releaseDialogFocus = null;
+    }
     let chartTooltip = null;
     let tooltipSize;
     let tooltipContent;
@@ -314,7 +320,6 @@
       if (label.textContent !== count) label.textContent = count;
       control.title = '查看家庭库贡献统计、最近购入与扫描管理';
     }
-    scope.listen(window, 'keydown', event => { if (event.key === 'Escape') close(); });
     function mountDialog() {
       const panel = createElement('div', undefined, 'sse-family-window');
       panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Steam 家庭库');

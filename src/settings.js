@@ -1,3 +1,8 @@
+  let settingsModalFocus;
+  function closeSettingsUI(root) {
+    root.classList.remove('sapx-open');
+    settingsModalFocus?.(); settingsModalFocus = null;
+  }
   function ensureSettingsUI() {
     let root = document.getElementById(UI_ROOT_ID);
     if (root) return root;
@@ -56,7 +61,7 @@
       '</div>' +
       '</div>';
     document.documentElement.appendChild(root);
-    const close = () => { root.classList.remove('sapx-open'); };
+    const close = () => closeSettingsUI(root);
     root.querySelector('.sapx-backdrop').addEventListener('click', close);
     root.querySelector('.sapx-close').addEventListener('click', close);
     root.querySelector('#sapx-cancel').addEventListener('click', close);
@@ -73,7 +78,6 @@
         root.querySelector('#sse-error').textContent = '日志复制失败，请重试。';
       }
     });
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root.classList.contains('sapx-open')) close(); }, { passive: true });
     return root;
   }
 
@@ -186,5 +190,6 @@
       }
     };
     root.classList.add('sapx-open');
+    if (!settingsModalFocus) settingsModalFocus = activateModalFocus(root.querySelector('.sapx-panel'), { initialFocus: select, onClose: () => closeSettingsUI(root) });
     select.focus();
   }

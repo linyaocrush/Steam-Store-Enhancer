@@ -18,6 +18,7 @@ test('settings save and reopen use the same independent level as diagnostics, in
   const context = vm.createContext({
     document: { getElementById: () => root, createElement: () => ({}) },
     location: { reload() { reloads++; } }, UI_ROOT_ID: 'settings',
+    activateModalFocus: () => () => {},
     REGIONS: [{ id: 'CNY', label: 'China' }],
     getTargetRegion: () => ({ id: 'CNY' }), getShowRegionCode: () => true,
     STORAGE_KEY_REGION_ID: 'region', STORAGE_KEY_SHOW_CODE: 'code',

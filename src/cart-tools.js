@@ -205,6 +205,7 @@
     }
 
     function chooseOption(options, title = text('选择购买版本', 'Choose an edition')) {
+      if (!scope.active) return Promise.resolve(null);
       log.debug('option.open', '等待选择', { options: options.length });
       return new Promise(resolve => {
         const overlay = document.createElement('div');
@@ -212,20 +213,24 @@
         const panel = document.createElement('div');
         panel.setAttribute('role', 'dialog');
         panel.setAttribute('aria-modal', 'true');
+        panel.setAttribute('aria-label', title);
         const heading = document.createElement('h3');
         heading.textContent = title;
         panel.appendChild(heading);
-        let dispose;
-        const close = value => { log.debug('option.close', value ? '已选择选项' : '已取消选择'); overlay.remove(); window.removeEventListener('keydown', escape); if (dispose) scope.release(dispose); resolve(value); };
-        const escape = event => { if (event.key === 'Escape') close(null); };
+        let dispose, releaseFocus, closed = false;
+        const close = value => {
+          if (closed) return;
+          closed = true;
+          log.debug('option.close', value ? '已选择选项' : '已取消选择');
+          overlay.remove(); releaseFocus?.(); if (dispose) scope.release(dispose); resolve(value);
+        };
         for (const option of options) panel.appendChild(button((option.purchase_option_name || '') + ' · ' + (option.formatted_final_price || ''), () => close(option)));
         panel.appendChild(button(text('取消', 'Cancel'), () => close(null)));
         overlay.appendChild(panel);
         overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
-        window.addEventListener('keydown', escape);
         dispose = scope.own(() => close(null));
         document.body.appendChild(overlay);
-        panel.querySelector('button').focus();
+        releaseFocus = activateModalFocus(panel, { initialFocus: panel.querySelector('button'), onClose: () => close(null) });
       });
     }
 
