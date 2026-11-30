@@ -26,18 +26,14 @@ npm ci
 npm run build
 npm run check
 npm test
-npx playwright install chromium
-npm run test:browser
 npm --prefix site ci
 npm --prefix site run build
 ```
 
-`npm run check` 同时核对源码拼接产物与 JavaScript 语法。Node 行为测试覆盖损坏设置、取消、虚拟节点身份、账号缓存、部分写入和失败恢复。Playwright 使用真实 Chromium 渲染 `browser/fixtures/` 中的精简页面样本，所有请求被拦截，覆盖 hydration、虚拟节点复用、SPA 跳转、键盘进入和 Escape、价格布局及多版本/多批次部分失败。样本根据适配选择器构造，不是完整 Steam 页面，也不代表脚本管理器或线上账号接口已经实测。
-
-新增回归样本时，保留复现所需结构和样式，删除账号、凭据和无关个人信息。浏览器测试不得访问真实账号写接口；上线前按 [浏览器验证说明](browser-validation.md) 补充授权账号验证。不要把模拟接口通过当成 Steam 实测通过。
+`npm run check` 同时核对源码拼接产物与 JavaScript 语法。Node 行为测试覆盖损坏设置、取消、虚拟节点身份、账号缓存、部分写入和失败恢复。
 
 ## 展示站与发布
 
 展示站使用 `site/package-lock.json` 锁定依赖。网站版本取自 `src/metadata.txt`，变更该文件也会触发 Pages 部署。功能版本同时核对根 `package.json`，不要让展示文案领先于安装脚本的实际行为。
 
-`.github/workflows/ci.yml` 在推送和拉取请求中检查根项目、行为测试、Chromium 回归及站点生产构建。`pages.yml` 部署站点，包含手动触发入口。权限和联网范围以用户脚本元数据为准；新增模块须登记 `scripts/build.mjs`，新增联网来源须单独检查授权。
+`.github/workflows/ci.yml` 在推送和拉取请求中检查根项目、行为测试及站点生产构建。`pages.yml` 部署站点，包含手动触发入口。权限和联网范围以用户脚本元数据为准；新增模块须登记 `scripts/build.mjs`，新增联网来源须单独检查授权。

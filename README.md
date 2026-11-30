@@ -156,8 +156,6 @@ npm run build
 
 模块职责和日志接口见 [维护说明](docs/architecture.md)。日志核心位于 `src/logging/`，转换设置、汇率服务、价格文本处理分别位于 `src/conversion/`；公共请求队列位于 `src/network.js`。模块的构建顺序由 `scripts/build.mjs` 定义。
 
-开发验证使用 `npm ci`、`npm run check`、`npm test`；真实 Chromium 页面样本回归使用 `npx playwright install chromium` 后执行 `npm run test:browser`。样本网络全部拦截，不能替代 Steam 线上账号或脚本管理器实测，验证范围见 [浏览器验证说明](docs/browser-validation.md)。
-
 页面功能由 `src/main.js` 按页面与单项设置协调，GM 设置变更时只重启受影响的功能。价格转换使用有并发上限的异步工作池处理动态 DOM，避免大型页面同时创建过多任务；网络请求仍遵守各自队列与 Steam 限速策略。
 
 运行以下命令检查生成文件是否与源码一致、逐个验证仓库内 JavaScript（源码、构建脚本、测试和生成文件）的语法，并执行测试：

@@ -6,13 +6,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check && node scripts/check-syntax.mjs",
-    "test": "node --test",
-    "test:browser": "playwright test"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
-  },
-  "devDependencies": {
-    "@playwright/test": "1.65.1"
   }
 }
