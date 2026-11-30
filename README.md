@@ -10,7 +10,7 @@
 
 让 Steam 商店、愿望单与购物车中的价格信息更直观。
 
-![Version](https://img.shields.io/badge/version-1.16.0-67c1f5?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.17.0-67c1f5?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey-1b2838?style=flat-square)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square)
 
@@ -175,6 +175,8 @@ npm test
 ## 项目展示站
 
 [Steam Store Enhancer 展示站](https://linyaocrush.github.io/Steam-Store-Enhancer/)由首页和五个专题页面组成：价格与折扣、商店与购物车、好友工具、家庭库、安装与设置。每页可直接访问，提供不同的 Three.js 场景和功能示例；无 WebGL 时仍可阅读。网站源码在 [`site/`](./site/) 中，版本号在构建时从 `src/metadata.txt` 读取。
+
+网站支持简体中文、英语和日语，默认按浏览器语言偏好匹配，无匹配时使用英语。页头的语言选项支持即时切换，也可恢复自动；选择保存在 `sse_site_language`，跨页面和标签页同步，与脚本的语言设置独立。正文、页面标题与描述、无障碍标签和交互演示均会切换，许可证链接会指向对应语言的 README。
 
 在项目根目录运行以下命令进行本地预览：
 

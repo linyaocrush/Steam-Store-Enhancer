@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setSiteText } from './i18n/index.js';
 import { mesh } from 'topojson-client';
 import world from 'world-atlas/land-110m.json';
 
@@ -148,7 +149,7 @@ export function mountGlobe(container, motionPreference, canvas, context, createS
   }
 
   function syncPlayback() {
-    toggle.textContent = paused ? '播放动画' : '暂停动画';
+    setSiteText(toggle, paused ? '播放动画' : '暂停动画');
     if (!paused && visible && !document.hidden && !contextLost) {
       if (!frame) frame = requestAnimationFrame(tick);
     } else if (frame) {

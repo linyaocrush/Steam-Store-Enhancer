@@ -10,7 +10,7 @@
 
 Steam ストア、ウィッシュリスト、カートの価格情報をわかりやすく表示します。
 
-![Version](https://img.shields.io/badge/version-1.16.0-67c1f5?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.17.0-67c1f5?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey-1b2838?style=flat-square)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square)
 
@@ -257,7 +257,9 @@ npm --prefix site run dev
 npm --prefix site run build
 ```
 
-初回公開時はリポジトリの Settings → Pages → Build and deployment → Source を GitHub Actions にします。`main` 上の対象サイトファイルやバージョン変更で[公開ワークフロー](./.github/workflows/pages.yml)が動作し、手動実行も可能です。出力先 `site/dist/` はコミットしません。紹介サイトの本文は現在中国語で、スクリプトの言語設定とは独立しています。
+初回公開時はリポジトリの Settings → Pages → Build and deployment → Source を GitHub Actions にします。`main` 上の対象サイトファイルやバージョン変更で[公開ワークフロー](./.github/workflows/pages.yml)が動作し、手動実行も可能です。出力先 `site/dist/` はコミットしません。
+
+サイトは簡体字中国語・英語・日本語に対応し、標準ではブラウザーの言語設定に従い、一致しなければ英語を使います。ヘッダーで即時に切り替え、自動にも戻せます。`sse_site_language` はページ間で保持し、タブ間でも同期します。スクリプトの言語設定とは独立しています。本文、タイトル、説明、アクセシビリティラベル、操作デモが切り替わり、ライセンスリンクも対応する README を開きます。
 
 ## ライセンスと謝辞
 

@@ -23,7 +23,14 @@ button { font: inherit; }
 
 .header { background: #111b28; border-bottom: 1px solid #243549; }
 .header-inner, .footer-inner { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
-.header-inner { min-height: 68px; }
+.header-inner { min-height: 68px; flex-wrap: wrap; padding-block: 10px; }
+.header .wordmark { flex-shrink: 0; }
+.header nav { flex: 1; justify-content: flex-end; }
+.site-language { display: flex; align-items: center; gap: 7px; color: #c9d7e7; font-size: .78rem; }
+.site-language select { max-width: 17rem; min-width: 0; padding: 6px 7px; border: 1px solid #395570; border-radius: 4px; background: #14253a; color: #edf5ff; font: inherit; cursor: pointer; }
+:lang(en) .sub-copy h1 { font-size: clamp(2.5rem, 4.1vw, 4.3rem); letter-spacing: -.045em; }
+:lang(ja) .sub-copy h1 { font-size: clamp(2.5rem, 4.4vw, 4.6rem); letter-spacing: -.035em; }
+.sub-copy h1 { overflow-wrap: anywhere; }
 .header nav, .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(12px, 3vw, 35px); color: #c9d7e7; font-size: .88rem; }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -.035em; }
 .wordmark strong { color: var(--cyan); }
@@ -347,10 +354,13 @@ code { color: #b7e5ff; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 650px) {
-  .header-inner { display: grid; gap: 9px; }
+  .header-inner { display: flex; gap: 12px; }
+  .header nav { order: 2; flex-basis: 100%; justify-content: flex-start; }
+  .site-language { margin-left: auto; flex-wrap: wrap; }
+  .site-language select { max-width: min(17rem, calc(100vw - 100px)); }
   .sub-hero-inner { grid-template-columns: minmax(0, 1fr); }
   .sub-copy { padding-block: 22px 3px; }
-  .sub-copy h1 { font-size: 2.35rem; letter-spacing: 0; }
+  .sub-copy h1, :lang(en) .sub-copy h1, :lang(ja) .sub-copy h1 { font-size: 2.35rem; letter-spacing: 0; }
   .sub-copy > p:not(.eyebrow) { margin-block: 14px 16px; }
   .back-link { margin-bottom: 15px; }
   .sub-hero .hero-visual { min-height: 0; height: 285px; }

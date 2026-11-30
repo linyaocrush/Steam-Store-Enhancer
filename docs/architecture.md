@@ -37,4 +37,6 @@ npm --prefix site run build
 
 展示站使用 `site/package-lock.json` 锁定依赖。网站版本取自 `src/metadata.txt`，变更该文件也会触发 Pages 部署。功能版本同时核对根 `package.json`，不要让展示文案领先于安装脚本的实际行为。
 
+六个 HTML 页面共用 `site/main.js` 和 `site/i18n/`。词条每行为中文原文、英文、日文；静态文本按原始文本节点和可访问属性翻译，不重建内联标记。动态文案使用 `setSiteText`，演示复原使用 `restoreSiteContent`，使切换语言后仍使用当前语言。`sse_site_language` 独立于脚本设置，支持即时切换、浏览器自动检测、英语回退及跨标签页同步；新增页面文案需同步词条，`test/site-i18n.test.js` 检查六页覆盖。
+
 `.github/workflows/ci.yml` 在推送和拉取请求中检查根项目、行为测试及站点生产构建。`pages.yml` 部署站点，包含手动触发入口。权限和联网范围以用户脚本元数据为准；新增模块须登记 `scripts/build.mjs`，新增联网来源须单独检查授权。

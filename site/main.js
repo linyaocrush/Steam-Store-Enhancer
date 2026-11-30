@@ -1,4 +1,7 @@
 import { animate, stagger } from 'animejs';
+import { initializeSiteLanguage, restoreSiteContent, setSiteText, translateSiteDocument } from './i18n/index.js';
+
+initializeSiteLanguage();
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const animations = new Set();
@@ -44,13 +47,13 @@ for (const element of document.querySelectorAll('.topic, .feature, .page-lead, .
 
 for (const button of document.querySelectorAll('.mock-add-button, .save-mock')) {
   button.removeAttribute('aria-pressed');
-  const original = button.innerHTML;
+  const original = [...button.childNodes];
   let timer;
   button.addEventListener('click', () => {
-    button.textContent = button.matches('.mock-add-button') ? '✓ 已加入购物车 · 演示' : '✓ 已保存 · 演示';
+    setSiteText(button, button.matches('.mock-add-button') ? '✓ 已加入购物车 · 演示' : '✓ 已保存 · 演示');
     play([button], { scale: [0.95, 1], duration: 240 });
     clearTimeout(timer);
-    timer = setTimeout(() => { button.innerHTML = original; }, 2200);
+    timer = setTimeout(() => { restoreSiteContent(button, original); }, 2200);
   });
 }
 
@@ -59,18 +62,18 @@ if (clock) {
   const button = document.createElement('button');
   button.className = 'demo-button';
   button.type = 'button';
-  button.textContent = '演示倒计时';
+  setSiteText(button, '演示倒计时');
   clock.parentElement.append(button);
   let timer;
   let remaining = 0;
   button.addEventListener('click', () => {
     clearInterval(timer);
     remaining = 5;
-    clock.textContent = '00:05';
-    button.textContent = '重新演示';
+    setSiteText(clock, '00:05');
+    setSiteText(button, '重新演示');
     timer = setInterval(() => {
       remaining -= 1;
-      clock.textContent = remaining ? `00:0${remaining}` : '优惠已结束';
+      setSiteText(clock, remaining ? `00:0${remaining}` : '优惠已结束');
       play([clock], { opacity: [0.55, 1], y: [4, 0], duration: 180 });
       if (!remaining) clearInterval(timer);
     }, 1000);
@@ -81,6 +84,7 @@ const ticker = document.querySelector('.price-ticker');
 if (ticker) {
   ticker.tabIndex = 0;
   ticker.setAttribute('aria-label', '地区价格示例，可横向滚动');
+  translateSiteDocument(ticker);
   ticker.addEventListener('scroll', () => {
     const next = Math.round(ticker.scrollLeft / ticker.firstElementChild.firstElementChild.offsetWidth);
     if (ticker.dataset.active === String(next)) return;

@@ -10,7 +10,7 @@
 
 Clearer price information across the Steam store, wishlist and cart.
 
-![Version](https://img.shields.io/badge/version-1.16.0-67c1f5?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.17.0-67c1f5?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey-1b2838?style=flat-square)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square)
 
@@ -251,7 +251,9 @@ npm --prefix site run dev
 npm --prefix site run build
 ```
 
-For initial deployment, set repository Settings → Pages → Build and deployment → Source to GitHub Actions. Matching site/version changes on `main` trigger the [deployment workflow](./.github/workflows/pages.yml); manual runs are supported. Output is `site/dist/` and is not committed. The showcase currently retains its own Chinese content; the script language setting does not change the website.
+For initial deployment, set repository Settings → Pages → Build and deployment → Source to GitHub Actions. Matching site/version changes on `main` trigger the [deployment workflow](./.github/workflows/pages.yml); manual runs are supported. Output is `site/dist/` and is not committed.
+
+The website supports Simplified Chinese, English and Japanese. It follows browser language preferences by default, falling back to English. The header selector switches instantly or returns to automatic mode. Its `sse_site_language` preference persists across pages and synchronizes across tabs, independently of the userscript. Page content, titles, descriptions, accessibility labels and interactive demos follow the selection; license links open the matching README.
 
 ## License and credits
 
