@@ -3,10 +3,17 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { harness, settle } from './helpers/runtime.mjs';
 
-function element(tag) {
+function element(tag, document) {
   const listeners = new Map();
+  const attributes = new Map();
   return {
     tag, children: [], value: '', disabled: false, scrollTop: 0, scrollLeft: 0,
+    get isConnected() { return this === document.documentElement || Boolean(this.parentElement?.isConnected); },
+    get tabIndex() {
+      const value = this.getAttribute('tabindex');
+      return value == null ? (/^(button|input|select|textarea|summary)$/.test(tag) || (tag === 'a' && this.href) ? 0 : -1) : Number(value);
+    },
+    set tabIndex(value) { this.setAttribute('tabindex', value); },
     get rows() { return this.children; },
     get textContent() { return this.text ?? this.children.map(child => child.textContent).join(''); },
     set textContent(text) { this.text = text; },
@@ -17,15 +24,50 @@ function element(tag) {
         else { this.children.push(child); child.parentElement = this; }
       }
     },
-    replaceChildren(...children) { this.children = []; this.append(...children); },
+    replaceChildren(...children) {
+      for (const child of this.children) child.parentElement = null;
+      this.children = []; this.append(...children);
+    },
     remove() {
       const parent = this.parentElement;
       if (parent) parent.children = parent.children.filter(child => child !== this);
+      this.parentElement = null;
     },
-    setAttribute() {}, style: {},
+    setAttribute(name, value) { attributes.set(name, String(value)); },
+    getAttribute(name) {
+      return attributes.get(name) ?? (name === 'href' ? this.href ?? null : ['hidden', 'inert'].includes(name) && this[name] ? '' : null);
+    },
+    removeAttribute(name) { attributes.delete(name); },
+    matches(selector) {
+      return selector.split(',').some(part => {
+        const match = part.trim().match(/^([a-z]+)?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/i);
+        return Boolean(match && (!match[1] || tag === match[1]) && (!match[2] ||
+          (this.getAttribute(match[2]) != null && (match[3] == null || this.getAttribute(match[2]) === match[3]))));
+      });
+    },
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+    },
+    closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null; },
+    contains(node) { return node === this || this.children.some(child => child.contains(node)); },
+    getClientRects() { return this.isConnected && !this.closest('[hidden], [inert]') ? [{}] : []; },
+    focus() { document.activeElement = this; },
+    style: {},
     addEventListener(type, callback) { listeners.set(type, callback); },
+    removeEventListener(type, callback) { if (listeners.get(type) === callback) listeners.delete(type); },
     emit(type) { return listeners.get(type)?.(); }
   };
+}
+
+function setupDocument(document, window) {
+  document.createElement = tag => element(tag, document);
+  document.createDocumentFragment = () => element('fragment', document);
+  document.documentElement = document.createElement('html');
+  document.head = document.createElement('head');
+  document.body = document.createElement('body');
+  document.documentElement.append(document.head, document.body);
+  document.activeElement = document.body;
+  window.getComputedStyle = node => ({ visibility: node.style.visibility || 'visible' });
 }
 
 function find(root, predicate) {
@@ -47,10 +89,7 @@ test('family scan updates progress in place and reapplies the current filter to 
   });
   context.session = () => ({ steamid, token: 'test' });
   vm.runInContext('readStoreSession = session', context);
-  document.head = element('head');
-  document.documentElement = element('html');
-  document.createElement = element;
-  document.createDocumentFragment = () => element('fragment');
+  setupDocument(document, window);
   window.confirm = () => true;
 
   const feature = context.initializeFamilyLibrary();
@@ -105,6 +144,49 @@ test('family scan updates progress in place and reapplies the current filter to 
   assert.match(panel.textContent, /家庭库缓存已清空/);
   assert.equal(body.rows.length, 0);
   feature.dispose();
+  assert.equal(document.activeElement, document.body);
+});
+
+test('family dialog traps keyboard focus, restores the opener and cleans up on close', async () => {
+  const { context, document, window } = await harness(['family-library.js'], {
+    GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback
+  });
+  context.session = () => ({ steamid: '76561198000000000', token: 'test' });
+  vm.runInContext('readStoreSession = session', context);
+  setupDocument(document, window);
+  const opener = document.createElement('button');
+  document.body.appendChild(opener);
+  opener.focus();
+  const feature = context.initializeFamilyLibrary();
+  feature.open();
+  const panel = find(document.documentElement, node => node.className === 'sse-family-window');
+  const first = find(panel, node => node.textContent === '现在扫描家庭库');
+  const last = find(panel, node => node.textContent === '关闭');
+  assert.equal(document.activeElement, first);
+  assert.equal(panel.getAttribute('tabindex'), '-1');
+  let prevented = 0;
+  const keydown = (key, shiftKey = false) => document.emit('keydown', {
+    key, shiftKey, preventDefault() { prevented++; }, stopImmediatePropagation() {}
+  });
+  last.focus();
+  keydown('Tab');
+  assert.equal(document.activeElement, first);
+  keydown('Tab', true);
+  assert.equal(document.activeElement, last);
+  keydown('Escape');
+  assert.equal(prevented, 3);
+  assert.equal(panel.isConnected, false);
+  assert.equal(panel.getAttribute('tabindex'), null);
+  assert.equal(document.activeElement, opener);
+  assert.equal(document.events.get('keydown').size, 0);
+  assert.equal(document.events.get('focusin').size, 0);
+
+  feature.open();
+  opener.remove();
+  keydown('Escape');
+  assert.equal(document.activeElement, document.body);
+  assert.equal(document.body.getAttribute('tabindex'), null);
+  feature.dispose();
 });
 
 test('family cache migration is account-gated and independent accounts can be cleared separately', async () => {
@@ -140,8 +222,7 @@ test('community manager hides a different account and an unverified identity', a
   });
   context.session = () => ({ steamid: current });
   vm.runInContext('readStoreSession = session', context);
-  document.head = element('head'); document.documentElement = element('html');
-  document.createElement = element; document.createDocumentFragment = () => element('fragment');
+  setupDocument(document, window);
   const feature = context.initializeFamilyLibrary();
   feature.open();
   assert.doesNotMatch(document.documentElement.textContent, /Private A/);
@@ -165,7 +246,7 @@ test('family refresh runs at expiry, merges visibility events, backs off failure
   });
   context.session = () => ({ steamid: id, token: 'token' });
   vm.runInContext('readStoreSession = session', context);
-  document.head = element('head'); document.documentElement = element('html'); document.createElement = element;
+  setupDocument(document, window);
   const feature = context.initializeFamilyLibrary();
   await time.advance(86400000 - 1);
   assert.equal(calls, 0);
@@ -190,15 +271,14 @@ test('disabled automatic scanning stays idle and an account change discards an i
   const a = '76561198000000000', b = '76561198000000001';
   let id = a;
   const requests = [], writes = [];
-  const { context, document, time } = await harness(['family-library.js'], {
+  const { context, document, window, time } = await harness(['family-library.js'], {
     GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback,
     GM_setValue: (key, value) => writes.push({ key, value }),
     gmGet: () => new Promise(resolve => requests.push(value => resolve(JSON.stringify({ response: value }))))
   });
   context.session = () => ({ steamid: id, token: id });
   vm.runInContext('readStoreSession = session', context);
-  document.head = element('head'); document.documentElement = element('html');
-  document.createElement = element; document.createDocumentFragment = () => element('fragment');
+  setupDocument(document, window);
   const feature = context.initializeFamilyLibrary();
   await time.advance(2 * 86400000);
   assert.equal(requests.length, 0);
