@@ -2,11 +2,15 @@
 
 # Steam Store Enhancer
 
+[![简体中文](https://img.shields.io/badge/README-简体中文-67c1f5?style=for-the-badge)](./README.md)
+[![English](https://img.shields.io/badge/README-English-67c1f5?style=for-the-badge)](./README.en.md)
+[![日本語](https://img.shields.io/badge/README-日本語-67c1f5?style=for-the-badge)](./README.ja.md)
+
 **跨区比价 · 货币换算 · 快速加购 · 批量管理 · 家庭库标记**
 
 让 Steam 商店、愿望单与购物车中的价格信息更直观。
 
-![Version](https://img.shields.io/badge/version-1.15.4-67c1f5?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.16.0-67c1f5?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey-1b2838?style=flat-square)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square)
 
@@ -63,7 +67,7 @@
 - **批量转送礼／自用**：可输入礼物接收人的 SteamID 或好友代码，也可暂不指定接收人。
 - **列表管理**：输入自动保存，支持复制、清除文本和重新读取。
 - **购物车管理**：提供购物车历史入口、刷新和清空购物车操作；清空前需确认。
-- **显示选项**：支持中文／英文工具文案，以及在页头显示账号地区。
+- **显示选项**：跟随全局中文／英文／日语界面语言，可在页头显示账号地区。
 
 ### ⏳ 折扣倒计时
 
@@ -106,6 +110,8 @@
 ### ⚙️ 统一设置
 
 使用 Steam 风格的深色弹窗，集中管理各项功能。功能可独立开关，地区价格与汇率转换可分别选择目标地区。
+
+界面支持简体中文、英语和日语。默认「自动（跟随浏览器）」，按浏览器的语言偏好顺序匹配：`zh`（含 `zh-CN`、`zh-TW`、`zh-HK` 等）使用简体中文，`en` 使用英语，`ja` 使用日语；没有匹配语言时回退到英语。可在设置顶部的「界面语言」中手动选择，保存并刷新后生效，也可随时切回自动。菜单、设置、购物车、家庭库、好友工具、地区价格状态、折扣倒计时和悬停卡片共用此选项；原有购物车专用语言选项已合并。此选项不会更改 Steam 自身的界面语言、账号地区或购买地区，Steam 返回的游戏名称、简介和用户内容保留原文；诊断日志保留原有文案。
 
 ### 🚦 游戏受限状态
 
@@ -155,7 +161,7 @@ npm run build
 
 构建会将 `src/` 中的模块合并，生成可直接安装的 `Steam Store Enhancer.user.js`。请修改 `src/` 中的源码，不要直接编辑生成文件。
 
-模块职责和日志接口见 [维护说明](docs/architecture.md)。日志核心位于 `src/logging/`，转换设置、汇率服务、价格文本处理分别位于 `src/conversion/`；公共请求队列位于 `src/network.js`。模块的构建顺序由 `scripts/build.mjs` 定义。
+模块职责和日志接口见 [维护说明](docs/architecture.md)。日志核心位于 `src/logging/`，转换设置、汇率服务、价格文本处理分别位于 `src/conversion/`；公共请求队列位于 `src/network.js`。界面词条集中在 `src/i18n/messages.js`，每行依次为中文原文、英文、日文；使用 `t('中文原文', { 参数名: 值 })` 获取文案，动态内容使用同名占位符，不拼接句子。语言检测、回退及地区名称本地化位于 `src/i18n/index.js`，语言偏好保存在 `sse_language`，清除缓存时会保留。模块的构建顺序由 `scripts/build.mjs` 定义。
 
 页面功能由 `src/main.js` 按页面与单项设置协调，GM 设置变更时只重启受影响的功能。价格转换使用有并发上限的异步工作池处理动态 DOM，避免大型页面同时创建过多任务；网络请求仍遵守各自队列与 Steam 限速策略。
 
@@ -183,6 +189,7 @@ npm --prefix site run dev
 
 | 选项 | 作用 | 默认值 |
 | :--- | :--- | :--- |
+| 界面语言 | 全局语言：自动、简体中文、English 或日本語；保存并刷新后生效 | 自动（跟随浏览器，无匹配时使用英语） |
 | 额外显示的地区 | 追加该地区的实际 Steam 售价 | 中国人民币 |
 | 额外地区价格显示货币 | 选择额外地区价格及地区合计的显示货币 | 使用地区原币 |
 | 启用额外地区价格 | 控制地区价格及购物车地区合计 | 开启 |
@@ -192,7 +199,6 @@ npm --prefix site run dev
 | 显示游戏受限状态 | 在游戏标题旁显示非受限、了解中、受限或无效标签 | 开启 |
 | 每隔 24 小时自动扫描家庭库 | 在 Steam 商店打开页面、缓存缺失或过期时自动扫描 | 开启 |
 | 管理家庭库 | 打开手动扫描、贡献统计、最近购入和清空缓存页面 | — |
-| 购物车工具语言 | 设置购物车工具文案 | 中文 |
 | 显示账号地区 | 在页头钱包区域旁显示账号地区 | 关闭 |
 | 价格转换目标地区 | 决定换算后的货币 | 中国 |
 | 显示地区代码 | 在额外地区价格前显示地区简称 | 开启 |

@@ -99,7 +99,7 @@
         const rate = quote?.rate;
         if (!rate) continue;
         const converted = Number.parseFloat((match.value / rate).toFixed(2));
-        const freshness = quote.stale ? ` · 旧汇率 ${new Date(quote.updatedAt).toLocaleString()}` : '';
+        const freshness = quote.stale ? t(' · 旧汇率 {date}', { date: new Date(quote.updatedAt).toLocaleString(i18n.locale) }) : '';
         const formatted = before ? `(${targetSymbol}${converted}${freshness})` : `(${converted}${targetSymbol}${freshness})`;
         result = result.substring(0, match.index) + match.raw + formatted + result.substring(match.index + match.length);
         convertedCount++;

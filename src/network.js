@@ -15,7 +15,7 @@
           if (!transient || attempt >= retryLimit || signal?.aborted) throw error;
           task.warn('retry', '读取暂时失败，稍后重试', { attempt: attempt + 1, kind: error.kind, status: error.status });
           await new Promise((resolve, reject) => {
-            const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(requestError('aborted', '请求已取消')); };
+            const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(requestError('aborted', t('请求已取消'))); };
             const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 1000 * 2 ** attempt);
             signal?.addEventListener('abort', abort, { once: true });
             if (signal?.aborted) abort();
@@ -39,7 +39,7 @@
         if (error) reject(error);
         else resolve(value);
       };
-      const abort = () => { finish(requestError('aborted', '请求已取消')); handle?.abort(); };
+      const abort = () => { finish(requestError('aborted', t('请求已取消'))); handle?.abort(); };
       if (signal?.aborted) { abort(); return; }
       signal?.addEventListener('abort', abort, { once: true });
       try {
@@ -56,11 +56,11 @@
             if ((response.status >= 200 && response.status < 300) || (response.status === 0 && response.responseText)) finish(null, response);
             else finish(requestError('http', 'HTTP ' + response.status, response.status));
           },
-          onerror: () => finish(requestError('network', '网络请求失败')),
-          ontimeout: () => finish(requestError('timeout', '请求超时')),
-          onabort: () => finish(requestError('aborted', '请求已取消'))
+          onerror: () => finish(requestError('network', t('网络请求失败'))),
+          ontimeout: () => finish(requestError('timeout', t('请求超时'))),
+          onabort: () => finish(requestError('aborted', t('请求已取消')))
         });
-      } catch (_) { finish(requestError('network', '网络请求无法启动')); }
+      } catch (_) { finish(requestError('network', t('网络请求无法启动'))); }
     });
   }
   async function gmGet(url, options) { return (await gmRequest(url, options)).responseText; }
@@ -79,12 +79,12 @@
       const response = await fetch(url, { ...options, signal: controller.signal });
       if (!response.ok) throw requestError('http', 'HTTP ' + response.status, response.status);
       let data;
-      try { data = await response.json(); } catch (_) { throw requestError('invalid-response', '接口返回了无效 JSON'); }
+      try { data = await response.json(); } catch (_) { throw requestError('invalid-response', t('接口返回了无效 JSON')); }
       task.end('请求完成', { status: response.status });
       return { data, headers: response.headers };
     } catch (cause) {
-      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? '请求超时' : '请求已取消')
-        : cause.kind ? cause : requestError('network', '网络请求失败');
+      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? t('请求超时') : t('请求已取消'))
+        : cause.kind ? cause : requestError('network', t('网络请求失败'));
       task.fail(error);
       throw error;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
@@ -94,12 +94,12 @@
     constructor(concurrency = 4) { this.concurrency = concurrency; this.running = 0; this.queue = []; }
     enqueue(task, { signal } = {}) {
       return new Promise((resolve, reject) => {
-        if (signal?.aborted) { reject(requestError('aborted', '排队任务已取消')); return; }
+        if (signal?.aborted) { reject(requestError('aborted', t('排队任务已取消'))); return; }
         const job = { task, resolve, reject, signal };
         job.abort = () => {
           const index = this.queue.indexOf(job);
           if (index >= 0) this.queue.splice(index, 1);
-          reject(requestError('aborted', '排队任务已取消'));
+          reject(requestError('aborted', t('排队任务已取消')));
         };
         signal?.addEventListener('abort', job.abort, { once: true });
         this.queue.push(job);
@@ -114,7 +114,7 @@
       job.signal?.removeEventListener('abort', job.abort);
       this.running++;
       Promise.resolve().then(() => {
-        if (job.signal?.aborted) throw requestError('aborted', '排队任务已取消');
+        if (job.signal?.aborted) throw requestError('aborted', t('排队任务已取消'));
         return job.task();
       }).then(job.resolve).catch(job.reject).finally(() => { this.running--; this._deq(); });
     }

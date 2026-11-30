@@ -5,6 +5,7 @@
 安装入口是根目录 `Steam Store Enhancer.user.js`。它由 `scripts/build.mjs` 按固定顺序拼接 `src/metadata.txt` 和功能模块；修改源码后运行 `npm run build`，将源码、相关测试与生成产物一起提交。不要直接修改生成产物。`scripts/extract.mjs` 是已停用的一次性历史迁移工具，执行只会报错退出，不再按旧行号覆写源码。
 
 - `shared.js` / `items.js` / `pages.js`：会话读取、商品身份与响应校验、页面适配选择器。
+- `i18n/messages.js` / `i18n/index.js`：集中维护中文原文、英文和日文词条，使用 `t(message, values)` 和同名占位符；按 `sse_language` 或浏览器语言偏好解析界面语言，无匹配时使用英语。必须在界面模块之前构建；日期、地区名称按界面语言格式化，Steam 内容及诊断日志不翻译。语言偏好属于设置，清除缓存时保留；修改后与其他设置一起刷新生效。
 - `runtime.js`：功能作用域、取消与清理、共享观察器、DOM 扫描器。
 - `network.js`：读请求队列、超时与取消；写请求不自动重试。
 - `logging/`：独立日志等级、脱敏、有限内存记录；通过 `diagnostics.scope(name)` 获取日志器，`begin(step)` 关联一次操作。不要记录令牌、Cookie 或完整带凭据 URL。

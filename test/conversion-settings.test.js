@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { i18nSource } from './helpers/i18n.mjs';
 
-const source = await readFile(new URL('../src/conversion/settings.js', import.meta.url), 'utf8');
+const source = await i18nSource() + '\n' + await readFile(new URL('../src/conversion/settings.js', import.meta.url), 'utf8');
 function load(raw, { unreadable = false, unwritable = false } = {}) {
   const values = new Map(raw === undefined ? [] : [['Storage:Setting', raw]]);
   const warnings = [];

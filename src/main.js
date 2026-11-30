@@ -3,8 +3,8 @@
     const boot = log.begin('initialize', { host: location.hostname, level: diagnostics.getLevel() }, 'info');
     addStyle();
     boot.debug('styles', '基础样式已加载');
-    GM_registerMenuCommand('设置', openSettingsUI);
-    GM_registerMenuCommand('清除缓存', clearScriptCaches);
+    GM_registerMenuCommand(t('设置'), openSettingsUI);
+    GM_registerMenuCommand(t('清除缓存'), clearScriptCaches);
     boot.debug('settings', '设置菜单已注册');
     startFeatureRuntime();
     boot.end('功能启动已调度，异步任务由各模块记录结果');

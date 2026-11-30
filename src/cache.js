@@ -10,6 +10,6 @@
       location.reload();
     } catch (error) {
       diagnostics.scope('cache').error('clear.failed', '清除脚本缓存失败', { error });
-      window.alert('清除缓存失败，请查看脚本日志。');
+      window.alert(t('清除缓存失败，请查看脚本日志。'));
     }
   }

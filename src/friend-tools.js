@@ -2,24 +2,24 @@
     const entries = recipients.map(recipient => ({ ...recipient, state: 'unsent' }));
     let reason = '';
     for (let index = 0; index < entries.length; index++) {
-      if (signal.aborted) { reason = '已停止后续发送'; break; }
+      if (signal.aborted) { reason = t('已停止后续发送'); break; }
       const entry = entries[index];
       entry.state = 'pending'; update(entries);
       try {
         await send(entry, signal);
         entry.state = 'sent';
       } catch (error) {
-        entry.error = error.message || '请求失败';
+        entry.error = error.message || t('请求失败');
         const uncertain = ['timeout', 'network', 'aborted', 'invalid-response'].includes(error.kind) || (error.kind === 'http' && error.status >= 500);
         entry.state = uncertain ? 'unconfirmed' : 'failed';
-        if ([403, 429].includes(error.status)) reason = `Steam 返回 HTTP ${error.status}，已停止后续发送，请检查权限或等待限流解除`;
-        else if (uncertain) reason = '请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发';
+        if ([403, 429].includes(error.status)) reason = t('Steam 返回 HTTP {status}，已停止后续发送，请检查权限或等待限流解除', { status: error.status });
+        else if (uncertain) reason = t('请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发');
       }
       update(entries);
       if (reason) break;
-      if (index + 1 < entries.length && !await wait(4000, signal)) { reason = '已停止后续发送'; break; }
+      if (index + 1 < entries.length && !await wait(4000, signal)) { reason = t('已停止后续发送'); break; }
     }
-    return { entries, reason: reason || '处理完成' };
+    return { entries, reason: reason || t('处理完成') };
   }
 
   function initializeFriendTools() {
@@ -52,11 +52,12 @@
 
     const root = createElement('section');
     root.id = ROOT_ID;
-    root.setAttribute('aria-label', '好友批量留言');
-    const title = createElement('h2', '好友批量留言');
-    const description = createElement('div', '勾选下方已加载的好友，向其个人主页发送评论。', 'sse-friend-description');
+    root.lang = i18n.language;
+    root.setAttribute('aria-label', t('好友批量留言'));
+    const title = createElement('h2', t('好友批量留言'));
+    const description = createElement('div', t('勾选下方已加载的好友，向其个人主页发送评论。'), 'sse-friend-description');
     const stats = createElement('div', undefined, 'sse-friend-stats');
-    const statItems = ['已加载好友', '在线好友', '自定义分组'];
+    const statItems = ['已加载好友', '在线好友', '自定义分组'].map(label => t(label));
     const statValues = statItems.map(label => {
       const item = createElement('div', undefined, 'sse-friend-stat');
       item.append(createElement('span', label), createElement('strong', '0'));
@@ -64,22 +65,22 @@
       return item.lastElementChild;
     });
     const groupSection = createElement('div', undefined, 'sse-friend-groups');
-    const groupHeading = createElement('strong', '自定义好友分组');
+    const groupHeading = createElement('strong', t('自定义好友分组'));
     const groupControls = createElement('div', undefined, 'sse-friend-actions');
     const groupName = createElement('input');
     groupName.type = 'text';
     groupName.maxLength = 40;
-    groupName.placeholder = '新分组名称';
-    groupName.setAttribute('aria-label', '新分组名称');
-    const createGroup = createElement('button', '创建分组');
+    groupName.placeholder = t('新分组名称');
+    groupName.setAttribute('aria-label', t('新分组名称'));
+    const createGroup = createElement('button', t('创建分组'));
     createGroup.type = 'button';
     const groupSelect = createElement('select');
-    groupSelect.setAttribute('aria-label', '选择分组');
-    const addToGroup = createElement('button', '将已选好友加入分组');
+    groupSelect.setAttribute('aria-label', t('选择分组'));
+    const addToGroup = createElement('button', t('将已选好友加入分组'));
     addToGroup.type = 'button';
-    const removeFromGroup = createElement('button', '从分组移除已选好友');
+    const removeFromGroup = createElement('button', t('从分组移除已选好友'));
     removeFromGroup.type = 'button';
-    const deleteGroup = createElement('button', '删除分组');
+    const deleteGroup = createElement('button', t('删除分组'));
     deleteGroup.type = 'button';
     groupControls.append(groupName, createGroup, groupSelect, addToGroup, removeFromGroup, deleteGroup);
     const groupList = createElement('div', undefined, 'sse-friend-actions');
@@ -87,13 +88,13 @@
     groupStatus.setAttribute('role', 'status');
     groupSection.append(groupHeading, groupControls, groupList, groupStatus);
     const message = createElement('textarea');
-    message.placeholder = '输入要发送的评论';
-    message.setAttribute('aria-label', '评论内容');
-    const selectionCount = createElement('span', '已选 0 位');
+    message.placeholder = t('输入要发送的评论');
+    message.setAttribute('aria-label', t('评论内容'));
+    const selectionCount = createElement('span', t('已选 {count} 位', { count: 0 }));
     const actions = createElement('div', undefined, 'sse-friend-actions');
-    const send = createElement('button', '发送给已选好友');
+    const send = createElement('button', t('发送给已选好友'));
     send.type = 'button';
-    const stop = createElement('button', '停止后续发送');
+    const stop = createElement('button', t('停止后续发送'));
     stop.type = 'button'; stop.disabled = true;
     let commentTask = null;
     stop.addEventListener('click', () => { commentTask?.abort(); stop.disabled = true; });
@@ -101,17 +102,17 @@
     const status = createElement('div');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    status.textContent = '就绪。勾选好友并填写评论后发送。';
+    status.textContent = t('就绪。勾选好友并填写评论后发送。');
     actions.append(send, stop);
     const tabs = createElement('div', undefined, 'sse-friend-tabs');
     tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', '好友工具');
+    tabs.setAttribute('aria-label', t('好友工具'));
     const commentPanel = createElement('div');
     commentPanel.append(message, actions, status);
     const statsPanel = createElement('div');
-    statsPanel.append(createElement('div', '仅统计当前页面已加载的好友。'), stats);
+    statsPanel.append(createElement('div', t('仅统计当前页面已加载的好友。')), stats);
     const panels = [commentPanel, groupSection, statsPanel];
-    const labels = ['留言', '留言设置', '数据分析'];
+    const labels = ['留言', '留言设置', '数据分析'].map(label => t(label));
     for (let index = 0; index < panels.length; index++) {
       const panel = panels[index];
       const tab = createElement('button', labels[index]);
@@ -156,7 +157,7 @@
     function saveGroups() { GM_setValue(GROUP_STORAGE_KEY, groups); log.debug('groups.save', '本地分组已保存', { count: Object.keys(groups).length }); }
     function renderGroups() {
       const selectedGroup = groupSelect.value;
-      groupSelect.replaceChildren(createElement('option', '选择分组'));
+      groupSelect.replaceChildren(createElement('option', t('选择分组')));
       for (const name of Object.keys(groups)) {
         const option = createElement('option', name);
         option.value = name;
@@ -189,9 +190,9 @@
           checkbox.addEventListener('click', event => event.stopPropagation());
           friend.appendChild(checkbox);
         }
-        checkbox.setAttribute('aria-label', `选择 ${name}`);
+        checkbox.setAttribute('aria-label', t('选择 {name}', { name }));
       }
-      description.textContent = '勾选要发送评论的好友。';
+      description.textContent = t('勾选要发送评论的好友。');
       updateSelectionCount();
       updateFriendStats();
     }
@@ -204,7 +205,7 @@
       log.debug('statistics.update', '好友统计已更新', { loaded: friends.length, online, groups: Object.keys(groups).length });
     }
     function updateSelectionCount() {
-      selectionCount.textContent = `已选 ${getSelectedFriends().length} 位`;
+      selectionCount.textContent = t('已选 {count} 位', { count: getSelectedFriends().length });
       log.debug('selection.update', '好友选择已更新', { selected: getSelectedFriends().length });
     }
     function isCheckboxVisible(checkbox) {
@@ -244,22 +245,22 @@
     }
     createGroup.addEventListener('click', () => {
       const name = groupName.value.trim();
-      if (!name) { groupStatus.textContent = '请输入分组名称。'; groupName.focus(); return; }
-      if (groups[name]) { groupStatus.textContent = '该分组已存在。'; return; }
+      if (!name) { groupStatus.textContent = t('请输入分组名称。'); groupName.focus(); return; }
+      if (groups[name]) { groupStatus.textContent = t('该分组已存在。'); return; }
       groups[name] = [];
       groupName.value = '';
       saveGroups();
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已创建分组“${name}”。`;
+      groupStatus.textContent = t('已创建分组“{name}”。', { name });
       log.info('groups.create', '已创建本地分组');
     });
     addToGroup.addEventListener('click', () => {
       const name = groupSelect.value;
       const friends = getSelectedFriends();
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!friends.length) { groupStatus.textContent = '请先勾选要加入分组的好友。'; return; }
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!friends.length) { groupStatus.textContent = t('请先勾选要加入分组的好友。'); return; }
       const members = new Set(groups[name]);
       for (const friend of friends) members.add(friend.dataset.steamid);
       groups[name] = [...members];
@@ -267,14 +268,14 @@
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已将 ${friends.length} 位好友加入“${name}”。`;
+      groupStatus.textContent = t('已将 {count} 位好友加入“{name}”。', { count: friends.length, name });
       log.info('groups.add', '已加入本地分组', { count: friends.length });
     });
     removeFromGroup.addEventListener('click', () => {
       const name = groupSelect.value;
       const friends = getSelectedFriends();
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!friends.length) { groupStatus.textContent = '请先勾选要移出分组的好友。'; return; }
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!friends.length) { groupStatus.textContent = t('请先勾选要移出分组的好友。'); return; }
       const selectedIds = new Set(friends.map(friend => friend.dataset.steamid));
       const before = groups[name].length;
       groups[name] = groups[name].filter(id => !selectedIds.has(id));
@@ -282,18 +283,18 @@
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已从“${name}”移除 ${before - groups[name].length} 位好友。`;
+      groupStatus.textContent = t('已从“{name}”移除 {count} 位好友。', { name, count: before - groups[name].length });
       log.info('groups.remove', '已从本地分组移除好友', { count: before - groups[name].length });
     });
     deleteGroup.addEventListener('click', () => {
       const name = groupSelect.value;
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!window.confirm(`确定删除好友分组“${name}”？`)) return;
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!window.confirm(t('确定删除好友分组“{name}”？', { name }))) return;
       delete groups[name];
       saveGroups();
       renderGroups();
       updateFriendStats();
-      groupStatus.textContent = `已删除分组“${name}”。`;
+      groupStatus.textContent = t('已删除分组“{name}”。', { name });
       log.info('groups.delete', '已删除本地分组');
     });
 
@@ -303,20 +304,20 @@
         name: friend.querySelector('.friend_block_content')?.textContent.trim().split('\n')[0] || friend.dataset.steamid }));
       const comment = message.value.trim();
       const sessionId = getSessionId();
-      if (!friends.length) { log.debug('comments.validate', '未选择好友'); status.textContent = '请先在 Steam 好友列表中选择至少一位好友。'; return; }
-      if (!comment) { log.debug('comments.validate', '未填写评论'); status.textContent = '请输入评论内容。'; message.focus(); return; }
-      if (new TextEncoder().encode(comment).length > 1000) { log.warn('comments.validate', '评论超出字节限制'); status.textContent = '评论超过 Steam 的 1000 字节限制。'; return; }
-      if (!sessionId) { log.warn('comments.validate', '未读取到 Steam 会话'); status.textContent = '未能读取 Steam 会话，请刷新好友页面后重试。'; return; }
-      if (!window.confirm(`将向 ${friends.length} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？`)) { log.debug('comments.cancel', '用户取消批量留言'); return; }
+      if (!friends.length) { log.debug('comments.validate', '未选择好友'); status.textContent = t('请先在 Steam 好友列表中选择至少一位好友。'); return; }
+      if (!comment) { log.debug('comments.validate', '未填写评论'); status.textContent = t('请输入评论内容。'); message.focus(); return; }
+      if (new TextEncoder().encode(comment).length > 1000) { log.warn('comments.validate', '评论超出字节限制'); status.textContent = t('评论超过 Steam 的 1000 字节限制。'); return; }
+      if (!sessionId) { log.warn('comments.validate', '未读取到 Steam 会话'); status.textContent = t('未能读取 Steam 会话，请刷新好友页面后重试。'); return; }
+      if (!window.confirm(t('将向 {count} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？', { count: friends.length }))) { log.debug('comments.cancel', '用户取消批量留言'); return; }
 
       send.disabled = true;
       stop.disabled = false;
       const controller = commentTask = new AbortController();
       const task = log.begin('comments.send', { count: friends.length }, 'info');
-      status.textContent = `已确认，准备向 ${friends.length} 位好友发送……`;
-      const labels = { sent: '已发送', failed: '失败', unconfirmed: '待确认', unsent: '未发送', pending: '正在发送' };
+      status.textContent = t('已确认，准备向 {count} 位好友发送……', { count: friends.length });
+      const labels = { sent: t('已发送'), failed: t('失败'), unconfirmed: t('待确认'), unsent: t('未发送'), pending: t('正在发送') };
       const show = (entries, reason) => {
-        status.textContent = (reason || '处理中') + '：' + ['sent', 'failed', 'unconfirmed', 'unsent'].map(state => `${labels[state]} ${entries.filter(entry => entry.state === state).length}`).join('，') +
+        status.textContent = (reason || t('处理中')) + ': ' + ['sent', 'failed', 'unconfirmed', 'unsent'].map(state => `${labels[state]} ${entries.filter(entry => entry.state === state).length}`).join(i18n.listSeparator) +
           '\n' + entries.map(entry => `${labels[entry.state]} ${entry.name} (${entry.steamId})${entry.error ? '：' + entry.error : ''}`).join('\n');
       };
       try {
@@ -327,14 +328,14 @@
               method: 'POST', credentials: 'same-origin', signal,
               headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body
             });
-            if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || 'Steam 未确认留言成功');
+            if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || t('Steam 未确认留言成功'));
           } });
         show(result.entries, result.reason);
         task.end('批量留言处理结束', { sent: result.entries.filter(entry => entry.state === 'sent').length,
           failed: result.entries.filter(entry => entry.state === 'failed').length, unconfirmed: result.entries.filter(entry => entry.state === 'unconfirmed').length });
       } catch (error) {
         task.fail(error);
-        status.textContent = `批量发送中断：${error.message || String(error)}`;
+        status.textContent = t('批量发送中断：{error}', { error: error.message || String(error) });
       } finally {
         send.disabled = false;
         stop.disabled = true;

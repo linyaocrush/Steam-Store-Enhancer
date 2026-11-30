@@ -18,7 +18,7 @@
     const hours = Math.floor((seconds % 86400) / 3600).toString().padStart(2, '0');
     const minutes = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
     const remainder = (seconds % 60).toString().padStart(2, '0');
-    return (days ? days + '天 ' : '') + hours + ':' + minutes + ':' + remainder;
+    return (days ? t('{days}天 ', { days }) : '') + hours + ':' + minutes + ':' + remainder;
   }
 
   function findWishlistSalePrice(row) {
@@ -33,7 +33,7 @@
     const links = [...(row.matches?.('a[href*="/app/"]') ? [row] : []), ...row.querySelectorAll('a[href*="/app/"]')];
     for (const link of links) {
       const accessiblePrice = [...link.querySelectorAll('[aria-label]')].find(element =>
-        /(?:立省|节省|save)\s*\d+\s*%/i.test(element.getAttribute('aria-label') || '')
+        /(?:(?:立省|节省|save)\s*\d+\s*%|\d+\s*%\s*(?:オフ|割引|off))/i.test(element.getAttribute('aria-label') || '')
       );
       if (accessiblePrice) return link;
       const percent = [...link.querySelectorAll('div, span')].find(element =>
@@ -246,8 +246,9 @@
           badge.style.left = 'auto';
         }
         const endDate = new Date(endTime);
-        const dateText = `${endDate.getFullYear()}年${endDate.getMonth() + 1}月${endDate.getDate()}日 ${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`;
-        badge.title = `折扣结束时间：${endDate.toLocaleString()}`;
+        const dateText = t('{year}年{month}月{day}日 {time}', { year: endDate.getFullYear(), month: endDate.getMonth() + 1, day: endDate.getDate(),
+          time: endDate.getHours().toString().padStart(2, '0') + ':' + endDate.getMinutes().toString().padStart(2, '0') });
+        badge.title = t('折扣结束时间：{date}', { date: endDate.toLocaleString(i18n.locale) });
         const next = { row, endTime, dateText, compact: position.compact, search: Boolean(position.anchor) };
         badges.set(badge, next);
         position.container.insertBefore(badge, position.reference || null);
@@ -262,9 +263,9 @@
         if (!badge.isConnected) { removeBadge(badge); continue; }
         const remaining = state.endTime - now;
         const ended = remaining <= 0;
-        const prefix = state.compact ? '' : `折扣结束：${state.dateText} · `;
-        const text = prefix + (ended ? (state.search ? `已结束 · ${state.dateText}` : '已结束')
-          : `剩余 ${formatWishlistSaleCountdown(remaining)}`);
+        const prefix = state.compact ? '' : t('折扣结束：{date} · ', { date: state.dateText });
+        const text = prefix + (ended ? t('已结束') + (state.search ? ` · ${state.dateText}` : '')
+          : t('剩余 {time}', { time: formatWishlistSaleCountdown(remaining) }));
         if (badge.textContent !== text) badge.textContent = text;
         const endingSoon = !ended && remaining <= 3600000;
         if (state.ended !== ended || state.endingSoon !== endingSoon) {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loggingSource } from './helpers/logging.mjs';
+import { i18nSource } from './helpers/i18n.mjs';
 
 test('friend tools mount after native management and use native card selection', async () => {
   function element(tag) {
@@ -47,7 +48,7 @@ test('friend tools mount after native management and use native card selection',
   });
   const support = await Promise.all(['shared.js', 'runtime.js', 'pages.js', 'items.js'].map(path => readFile(new URL('../src/' + path, import.meta.url), 'utf8')));
   const source = await readFile(new URL('../src/friend-tools.js', import.meta.url), 'utf8');
-  vm.runInContext(await loggingSource() + '\n' + support.join('\n') + '\n' + source + '\ninitializeFriendTools();', context);
+  vm.runInContext(await i18nSource() + '\n' + await loggingSource() + '\n' + support.join('\n') + '\n' + source + '\ninitializeFriendTools();', context);
   assert.equal(opened, false);
   assert.equal(friend.className.includes('selectable'), false, 'normal-mode friend cards must be discovered without Steam management mode');
   const root = manage.next;

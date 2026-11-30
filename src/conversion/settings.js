@@ -57,7 +57,7 @@
         } catch (_) {
           setting = new Setting();
           needsSave = true;
-          this.recoveryMessage = '价格转换设置读取失败或已损坏，已恢复该模块默认设置。其他功能可继续使用。';
+          this.recoveryMessage = t('价格转换设置读取失败或已损坏，已恢复该模块默认设置。其他功能可继续使用。');
           log.warn('load.recovered', this.recoveryMessage);
           // Quarantine metadata only: never copy arbitrary stored fields into logs/backups.
           try { GM_setValue(STORAGE_KEY_SETTING + ':recovery', { recoveredAt: Date.now() }); } catch (_) {}
@@ -73,7 +73,7 @@
         if (needsSave) {
           try { storage.setObjValue(STORAGE_KEY_SETTING, setting); }
           catch (_) {
-            this.recoveryMessage = '价格转换设置暂时无法保存，当前使用安全设置；请检查脚本管理器的存储权限。';
+            this.recoveryMessage = t('价格转换设置暂时无法保存，当前使用安全设置；请检查脚本管理器的存储权限。');
             log.warn('load.storage-unavailable', this.recoveryMessage);
           }
         }

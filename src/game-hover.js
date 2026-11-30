@@ -84,14 +84,14 @@
         `.dev_row .summary a[href*="?${type}="]`,
         `.dev_row .summary a[href*="&${type}="]`
       ];
-      return uniqueTexts(selectors.join(', ')).join('、');
+      return uniqueTexts(selectors.join(', ')).join(i18n.listSeparator);
     }
 
     return {
       name,
       publishers: companyNames('publisher'),
-      developers: companyNames('developer') || uniqueTexts('#developers_list a').join('、'),
-      franchises: uniqueTexts('#franchise_row a').join('、') || companyNames('franchise'),
+      developers: companyNames('developer') || uniqueTexts('#developers_list a').join(i18n.listSeparator),
+      franchises: uniqueTexts('#franchise_row a').join(i18n.listSeparator) || companyNames('franchise'),
       earlyAccess: Boolean(doc.querySelector('.early_access_header, .early_access_banner, #earlyAccessHeader')),
       languages: parseGameHoverLanguages(doc),
       tags: uniqueTexts('.glance_tags a.app_tag').slice(0, 5),
@@ -124,8 +124,8 @@
 
   /** @returns {string} */
   function formatGameHoverReviews(percent, total) {
-    if (!total) return '暂无评测（0 条）';
-    return `${percent}% 好评（${total.toLocaleString('zh-CN')} 条）`;
+    if (!total) return t('暂无评测（0 条）');
+    return t('{percent}% 好评（{total} 条）', { percent, total: total.toLocaleString(i18n.locale) });
   }
 
   /** @returns {string | null} */
@@ -146,7 +146,7 @@
     const count = row.querySelector('[itemprop="reviewCount"]')?.getAttribute('content') ||
       normalized.replace(/\d+\s*%/, '').match(/\d[\d,. ]*/)?.[0];
     const total = Number(count?.replace(/[^0-9]/g, ''));
-    return Number.isSafeInteger(total) && total > 0 ? `${formatGameHoverReviews(Number(percent), total)} · 商店摘要` : null;
+    return Number.isSafeInteger(total) && total > 0 ? t('{reviews} · 商店摘要', { reviews: formatGameHoverReviews(Number(percent), total) }) : null;
   }
 
   /** @returns {GameHoverDetails | null} */
@@ -155,7 +155,7 @@
     const app = entry?.data;
     if (!entry?.success || String(app?.steam_appid) !== id || typeof app.name !== 'string') return null;
     function names(value) {
-      return Array.isArray(value) ? value.filter(name => typeof name === 'string').join('、') : '';
+      return Array.isArray(value) ? value.filter(name => typeof name === 'string').join(i18n.listSeparator) : '';
     }
     function plainText(value) {
       return parseGameHoverHtml(typeof value === 'string' ? value : '').textContent.trim();
@@ -234,7 +234,7 @@
       const franchises = item.basic_info.franchises;
       if (franchises == null || Array.isArray(franchises)) {
         const names = (franchises || []).map(entry => entry?.name).filter(name => typeof name === 'string');
-        enriched.franchises = [...new Set(names.map(name => name.trim()).filter(Boolean))].join('、');
+        enriched.franchises = [...new Set(names.map(name => name.trim()).filter(Boolean))].join(i18n.listSeparator);
       }
     }
     if (enriched.tags.length < 5 && Array.isArray(item.tags) && item.tags.length) {
@@ -299,6 +299,7 @@
 
     const tooltip = createElement('div');
     tooltip.id = 'sse-game-hover';
+    tooltip.lang = i18n.language;
     tooltip.hidden = true;
     tooltip.setAttribute('role', 'tooltip');
     const body = createElement('div', undefined, 'sse-game-hover-body');
@@ -356,32 +357,32 @@
       body.replaceChildren();
       if (details?.name) body.appendChild(createElement('div', details.name, 'sse-game-hover-title'));
       if (details) {
-        appendField('发行商', details.publishers);
-        appendField('开发者', details.developers);
+        appendField(t('发行商'), details.publishers);
+        appendField(t('开发者'), details.developers);
         let series = details.franchises;
         if (!series) {
-          if (item.metadataPending) series = '正在读取…';
-          else series = details.franchises === '' ? 'Steam 未列出' : '暂不可用';
+          if (item.metadataPending) series = t('正在读取…');
+          else series = details.franchises === '' ? t('Steam 未列出') : t('暂不可用');
         }
-        appendField('系列', series);
+        appendField(t('系列'), series);
       }
       const loadingReviews = reviews === undefined || details === undefined;
-      appendField('评测', reviews || details?.reviews || (loadingReviews ? '正在读取…' : '暂不可用'));
+      appendField(t('评测'), reviews || details?.reviews || (loadingReviews ? t('正在读取…') : t('暂不可用')));
       if (details) {
-        let earlyAccess = '暂不可用';
-        if (details.earlyAccess != null) earlyAccess = details.earlyAccess ? '是' : '否';
-        appendField('抢先体验', earlyAccess);
+        let earlyAccess = t('暂不可用');
+        if (details.earlyAccess != null) earlyAccess = details.earlyAccess ? t('是') : t('否');
+        appendField(t('抢先体验'), earlyAccess);
         if (details.languages) {
-          ['界面', '完整音频', '字幕'].forEach((label, index) => appendField(label, details.languages[index].join('、')));
-        } else appendField('语言支持', details.languageSummary || '暂不可用');
+          ['界面', '完整音频', '字幕'].forEach((label, index) => appendField(t(label), details.languages[index].join(i18n.listSeparator)));
+        } else appendField(t('语言支持'), details.languageSummary || t('暂不可用'));
         if (details.tags.length) {
           const tags = createElement('div', undefined, 'sse-game-hover-tags');
           tags.append(...details.tags.map(tag => createElement('span', tag)));
-          body.append(createElement('strong', '标签'), tags);
-        } else appendField('标签', item.metadataPending ? '正在读取…' : '暂不可用');
-        appendField('简介', details.description);
+          body.append(createElement('strong', t('标签')), tags);
+        } else appendField(t('标签'), item.metadataPending ? t('正在读取…') : t('暂不可用'));
+        appendField(t('简介'), details.description);
       } else {
-        body.appendChild(createElement('div', details === undefined ? '正在读取游戏详情…' : '商店详情暂不可用。'));
+        body.appendChild(createElement('div', details === undefined ? t('正在读取游戏详情…') : t('商店详情暂不可用。')));
       }
       place();
     }

@@ -1,8 +1,8 @@
   const RESTRICTION_LABELS = Object.freeze({
-    0: { text: '非受限', className: 'normal' },
-    1: { text: 'Steam 正在了解', className: 'learning' },
-    2: { text: '受限', className: 'restricted' },
-    3: { text: '无效', className: 'invalid' }
+    0: { text: t('非受限'), className: 'normal' },
+    1: { text: t('Steam 正在了解'), className: 'learning' },
+    2: { text: t('受限'), className: 'restricted' },
+    3: { text: t('无效'), className: 'invalid' }
   });
 
   function createRestrictionResolver(database, steam, now = () => Date.now()) {
@@ -147,7 +147,7 @@
       const label = RESTRICTION_LABELS[result.status];
       const badge = createElement('span', label.text, `sse-restriction-badge sse-restriction-${label.className}`);
       badge.setAttribute('data-sse-restriction-appid', String(appid));
-      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店补查缓存' + (result.updatedAt ? '，更新于 ' + new Date(result.updatedAt).toLocaleString() : '') : '受限游戏数据库'} · AppID ${appid}`;
+      badge.title = `${label.text} · ${result.source === 'steam' ? t('Steam 商店补查缓存') + (result.updatedAt ? t('，更新于 {date}', { date: new Date(result.updatedAt).toLocaleString(i18n.locale) }) : '') : t('受限游戏数据库')} · AppID ${appid}`;
       const existing = title.querySelector('.sse-restriction-badge');
       if (existing) existing.remove();
       prepareRestrictionWishlistTitle(title);

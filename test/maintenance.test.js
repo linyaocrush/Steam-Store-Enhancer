@@ -7,10 +7,14 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 test('README local links resolve to real files or directories', async () => {
-  const source = await readFile(new URL('../README.md', import.meta.url), 'utf8');
-  for (const [, href] of source.matchAll(/\]\(([^)]+)\)/g)) {
-    if (/^(?:https?:|#)/.test(href)) continue;
-    await access(new URL(decodeURIComponent(href.split('#')[0]), new URL('../', import.meta.url)));
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const file of ['README.md', 'README.en.md', 'README.ja.md']) {
+    const source = await readFile(new URL('../' + file, import.meta.url), 'utf8');
+    assert.ok(source.includes(`version-${version}-`), `${file} version badge`);
+    for (const [, href] of source.matchAll(/\]\(([^)]+)\)/g)) {
+      if (/^(?:https?:|#)/.test(href)) continue;
+      await access(new URL(decodeURIComponent(href.split('#')[0]), new URL('../', import.meta.url)));
+    }
   }
 });
 

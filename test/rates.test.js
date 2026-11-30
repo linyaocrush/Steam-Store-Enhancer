@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loggingSource } from './helpers/logging.mjs';
+import { i18nSource } from './helpers/i18n.mjs';
 import { clock } from './helpers/runtime.mjs';
 
 async function harness({ cache, fetchRates, values = new Map(), time } = {}) {
@@ -18,7 +19,7 @@ async function harness({ cache, fetchRates, values = new Map(), time } = {}) {
     readFile(new URL(`../src/conversion/${name}.js`, import.meta.url), 'utf8')));
   // Obtain the existing serializer from the conversion bundle, without starting page features.
   const serializer = modules[2].slice(modules[2].indexOf('  class Jsons {'), modules[2].indexOf('  const countyInfos'));
-  vm.runInContext(await loggingSource() + '\n' + serializer + '\n' + modules[0] + '\n' + modules[1] + `
+  vm.runInContext(await i18nSource() + '\n' + await loggingSource() + '\n' + serializer + '\n' + modules[0] + '\n' + modules[1] + `
     const settings = createConversionSettings({Jsons, countyCode2Info: new Map()});
     if (cache) GM_setValue('Storage:RateCache', cache);
     const service = createRateService({storage: settings.storage, fetchRates,

@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loggingSource } from './helpers/logging.mjs';
+import { i18nSource } from './helpers/i18n.mjs';
 
 async function harness(extra = {}) {
   const context = vm.createContext({ GM_getValue: (_, fallback) => fallback, GM_setValue() {}, ...extra });
   const sources = await Promise.all(['shared.js', 'runtime.js', 'pages.js', 'items.js', 'network.js', 'restrictions/database.js', 'restrictions/steam.js', 'restrictions/index.js']
     .map(path => readFile(new URL('../src/' + path, import.meta.url), 'utf8')));
-  vm.runInContext(await loggingSource() + '\n' + sources.join('\n'), context);
+  vm.runInContext(await i18nSource() + '\n' + await loggingSource() + '\n' + sources.join('\n'), context);
   return context;
 }
 const rows = JSON.stringify([{ appid: 10, status: 0 }, { appid: 20, status: 1 }, { appid: 30, status: 2 }, { appid: 40, status: 3 }]);

@@ -5,8 +5,10 @@
 // @homepageURL  https://github.com/linyaocrush/Steam-Store-Enhancer
 // @downloadURL  https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
-// @version      1.15.4
+// @version      1.16.0
 // @description  Steam 额外地区价格、汇率转换、悬停游戏详情、快速加购、愿望单及商店列表折扣倒计时、购物车批量管理与家庭库游戏标记。
+// @description:en  Regional prices, currency conversion, game details on hover, quick add, sale countdowns, cart tools and Steam family library markers. Chinese, English and Japanese UI.
+// @description:ja  地域別価格、通貨換算、ホバー時のゲーム詳細、カートへのクイック追加、セールの残り時間、カート管理、ファミリーライブラリの所有表示。中国語・英語・日本語に対応。
 // @author       linyaocrush, marioplus, Chr_, Cliencer Goge, Miku39
 // @license      AGPL-3.0
 // @match        https://store.steampowered.com/*
@@ -35,6 +37,345 @@
 
 (function () {
   'use strict';
+
+  // ---- i18n/messages.js ----
+  // Source messages are the Chinese fallback. Keep placeholders identical in every locale.
+  // Each row is [source / zh-CN, en, ja]. Do not translate Steam content or diagnostic logs here.
+  const I18N_MESSAGES = [
+    ['设置', 'Settings', '設定'],
+    ['清除缓存', 'Clear cache', 'キャッシュを削除'],
+    ['关闭', 'Close', '閉じる'],
+    ['取消', 'Cancel', 'キャンセル'],
+    ['已取消。', 'Cancelled.', 'キャンセルしました。'],
+    ['已复制', 'Copied', 'コピーしました'],
+    ['Steam Store Enhancer 设置', 'Steam Store Enhancer settings', 'Steam Store Enhancer の設定'],
+    ['界面语言', 'Interface language', '表示言語'],
+    ['自动（跟随浏览器）', 'Auto (browser language)', '自動（ブラウザーの言語）'],
+    ['额外显示的地区', 'Additional price region', '追加価格の地域'],
+    ['额外地区价格显示货币', 'Currency for regional prices', '地域別価格の表示通貨'],
+    ['启用额外地区价格', 'Show regional prices', '地域別価格を表示'],
+    ['启用价格转换', 'Enable currency conversion', '通貨換算を有効にする'],
+    ['启用快速加购与购物车管理', 'Enable quick add and cart tools', 'クイック追加とカート管理を有効にする'],
+    ['启用家庭库游戏标记', 'Mark games in the family library', 'ファミリーライブラリのゲームに印を付ける'],
+    ['显示游戏受限状态', 'Show profile feature restrictions', 'プロフィール機能の制限を表示'],
+    ['显示愿望单及商店列表折扣倒计时', 'Show sale countdowns in wishlists and store lists', 'ウィッシュリストとストア一覧にセールの残り時間を表示'],
+    ['悬停时显示游戏详情', 'Show game details on hover', 'ホバー時にゲームの詳細を表示'],
+    ['每隔 24 小时自动扫描家庭库', 'Scan the family library automatically every 24 hours', '24 時間ごとにファミリーライブラリを自動スキャン'],
+    ['管理家庭库：扫描、贡献统计与最近购入', 'Family library: scan, contributions and recent purchases', 'ファミリーライブラリ：スキャン・提供状況・最近の購入'],
+    ['价格转换目标地区', 'Target region for currency conversion', '通貨換算の対象地域'],
+    ['日志等级', 'Log level', 'ログレベル'],
+    ['debug · 全部步骤', 'debug · All steps', 'debug · すべての処理'],
+    ['info · 运行概况', 'info · Activity summary', 'info · 動作の概要'],
+    ['warn · 警告和错误', 'warn · Warnings and errors', 'warn · 警告とエラー'],
+    ['error · 仅错误', 'error · Errors only', 'error · エラーのみ'],
+    ['off · 关闭', 'off · Disabled', 'off · 無効'],
+    ['复制诊断日志', 'Copy diagnostic logs', '診断ログをコピー'],
+    ['更多设置', 'More settings', '詳細設定'],
+    ['显示账号地区', 'Show account region', 'アカウントの地域を表示'],
+    ['转换后的货币符号', 'Converted currency symbol', '換算後の通貨記号'],
+    ['货币符号位置', 'Currency symbol position', '通貨記号の位置'],
+    ['价格之前', 'Before the amount', '金額の前'],
+    ['价格之后', 'After the amount', '金額の後'],
+    ['汇率缓存有效期（小时）', 'Exchange rate cache lifetime (hours)', '為替レートのキャッシュ有効期間（時間）'],
+    ['Steam 受限补查缓存有效期（天，1—365）', 'Steam restriction check cache lifetime (days, 1–365)', 'Steam 制限確認のキャッシュ有効期間（日、1～365）'],
+    ['使用自定义汇率', 'Use a custom exchange rate', 'カスタム為替レートを使用'],
+    ['自定义汇率（1 单位目标货币可兑换的原货币数量）', 'Custom rate (source currency units per 1 target currency unit)', 'カスタムレート（換算先通貨 1 単位に相当する元の通貨の数量）'],
+    ['在市场首页禁用价格转换', 'Disable conversion on the Market home page', 'マーケットのトップページでは通貨換算を無効にする'],
+    ['显示地区代码（例如 CN / US）', 'Show region codes (e.g. CN / US)', '地域コードを表示（例：CN / US）'],
+    ['保存并刷新', 'Save and reload', '保存して再読み込み'],
+    ['使用地区原币', 'Use the region’s original currency', '地域の元の通貨を使用'],
+    ['日志复制失败，请重试。', 'Could not copy logs. Please try again.', 'ログをコピーできませんでした。もう一度お試しください。'],
+    ['Steam 受限补查缓存有效期必须为 1—365 的整数天。', 'The Steam restriction cache lifetime must be a whole number of days from 1 to 365.', 'Steam 制限確認のキャッシュ有効期間は 1～365 の整数で指定してください。'],
+    ['缓存有效期和启用后的自定义汇率必须为大于 0 的数字。', 'The cache lifetime and enabled custom rate must be numbers greater than 0.', 'キャッシュ有効期間と有効なカスタムレートには、0 より大きい数値を指定してください。'],
+    ['保存失败，请重试。', 'Could not save. Please try again.', '保存できませんでした。もう一度お試しください。'],
+    ['清除缓存失败，请查看脚本日志。', 'Could not clear the cache. Check the script logs.', 'キャッシュを削除できませんでした。スクリプトのログを確認してください。'],
+    ['价格转换设置读取失败或已损坏，已恢复该模块默认设置。其他功能可继续使用。', 'Currency conversion settings could not be read or were damaged. This module has reverted to defaults; other features remain available.', '通貨換算の設定を読み込めないか、設定が破損しています。この機能を初期設定に戻しました。他の機能は引き続き使用できます。'],
+    ['价格转换设置暂时无法保存，当前使用安全设置；请检查脚本管理器的存储权限。', 'Currency conversion settings could not be saved. Safe settings are in use; check your userscript manager’s storage permissions.', '通貨換算の設定を保存できません。安全な設定を使用しています。スクリプトマネージャーの保存権限を確認してください。'],
+    ['南亚 - 美元', 'South Asia - USD', '南アジア - 米ドル'],
+    ['独联体 - 美元', 'CIS - USD', 'CIS - 米ドル'],
+    ['拉丁美洲 - 美元', 'Latin America - USD', 'ラテンアメリカ - 米ドル'],
+    ['中东及北非 - 美元', 'Middle East and North Africa - USD', '中東・北アフリカ - 米ドル'],
+    ['预计补齐 ', 'Est. completion ', '推定差額 '],
+    ['整包 ', 'Full bundle ', 'バンドル全体 '],
+    ['锁区', 'Region locked', '地域制限'],
+    ['价格暂时无法确认', 'Price temporarily unconfirmed', '現在価格を確認できません'],
+    ['未取得报价', 'No quote available', '価格情報なし'],
+    ['Free', 'Free', '無料'],
+    ['（旧汇率 {date}）', ' (stale rate: {date})', '（古い為替レート：{date}）'],
+    [' · 旧汇率 {date}', ' · Stale rate: {date}', ' · 古い為替レート：{date}'],
+    ['目标地区已确认小计', 'Confirmed subtotal in target region', '対象地域の確認済み小計'],
+    ['目标地区预计付款', 'Estimated total in target region', '対象地域の推定合計'],
+    ['目标地区有 {count} 项锁区，未计入小计', 'Region-locked items excluded from subtotal: {count}', '対象地域で制限されているため小計に含まれない商品：{count} 件'],
+    ['目标地区有 {count} 项未取得报价，未计入小计', 'Items without a regional quote excluded from subtotal: {count}', '対象地域の価格情報がなく小計に含まれない商品：{count} 件'],
+    ['有 {count} 项价格暂时无法确认，未计入小计', 'Items with unconfirmed prices excluded from subtotal: {count}', '価格を確認できず小計に含まれない商品：{count} 件'],
+    ['含 {count} 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准', 'Includes {count} completion estimates based on this account’s owned items. Steam checkout is authoritative.', '現在のアカウントの所有状況に基づく推定差額を {count} 件含みます。実際の金額は Steam の決済画面でご確認ください。'],
+    ['含 {count} 项礼物捆绑包整包价，未按收礼人计算补齐', 'Includes {count} gift bundles at full price, without recipient completion discounts.', 'ギフト用バンドル全体の価格を {count} 件含みます。受取人の所有状況に応じた割引は計算していません。'],
+    ['{days}天 ', '{days}d ', '{days}日 '],
+    ['{year}年{month}月{day}日 {time}', '{year}-{month}-{day} {time}', '{year}年{month}月{day}日 {time}'],
+    ['折扣结束时间：{date}', 'Sale ends: {date}', 'セール終了日時：{date}'],
+    ['折扣结束：{date} · ', 'Sale ends: {date} · ', 'セール終了：{date} · '],
+    ['已结束', 'Ended', '終了'],
+    ['剩余 {time}', '{time} remaining', '残り {time}'],
+    ['暂无评测（0 条）', 'No reviews (0)', 'レビューなし（0 件）'],
+    ['{percent}% 好评（{total} 条）', '{percent}% positive ({total} reviews)', '{percent}% が好評（{total} 件）'],
+    ['{reviews} · 商店摘要', '{reviews} · Store summary', '{reviews} · ストアの概要'],
+    ['发行商', 'Publisher', 'パブリッシャー'],
+    ['开发者', 'Developer', '開発元'],
+    ['系列', 'Franchise', 'シリーズ'],
+    ['正在读取…', 'Loading…', '読み込み中…'],
+    ['Steam 未列出', 'Not listed by Steam', 'Steam に記載なし'],
+    ['暂不可用', 'Unavailable', '現在利用できません'],
+    ['评测', 'Reviews', 'レビュー'],
+    ['是', 'Yes', 'はい'],
+    ['否', 'No', 'いいえ'],
+    ['抢先体验', 'Early Access', '早期アクセス'],
+    ['界面', 'Interface', 'インターフェイス'],
+    ['完整音频', 'Full audio', 'フル音声'],
+    ['字幕', 'Subtitles', '字幕'],
+    ['语言支持', 'Language support', '対応言語'],
+    ['标签', 'Tags', 'タグ'],
+    ['简介', 'Description', '概要'],
+    ['正在读取游戏详情…', 'Loading game details…', 'ゲームの詳細を読み込み中…'],
+    ['商店详情暂不可用。', 'Store details are temporarily unavailable.', '現在ストアの詳細を取得できません。'],
+    ['非受限', 'Unrestricted', '制限なし'],
+    ['Steam 正在了解', 'Steam is learning', 'Steam が学習中'],
+    ['受限', 'Limited', '機能制限あり'],
+    ['无效', 'Invalid', '無効'],
+    ['Steam 商店补查缓存', 'Steam store check cache', 'Steam ストア確認のキャッシュ'],
+    ['，更新于 {date}', ', updated {date}', '、更新日時：{date}'],
+    ['受限游戏数据库', 'Restricted games database', '機能制限ゲームのデータベース'],
+    ['无法确认当前登录账号，未显示家庭库缓存。请登录后重试。', 'Could not verify the signed-in account. Family cache is hidden; sign in and try again.', 'ログイン中のアカウントを確認できないため、ファミリーのキャッシュを表示していません。ログインしてからお試しください。'],
+    ['家庭库贡献者：{owners}{time}', 'Family library contributors: {owners}{time}', 'ファミリーライブラリの提供者：{owners}{time}'],
+    ['\n记录的最早购入时间：{date}', '\nEarliest recorded purchase: {date}', '\n記録上の最も早い購入日時：{date}'],
+    ['扫描中……', 'Scanning…', 'スキャン中…'],
+    ['现在扫描家庭库', 'Scan family library now', 'ファミリーライブラリをスキャン'],
+    ['请前往 Steam 商店扫描，本站使用已保存的缓存。', 'Scan from the Steam store. This site uses the saved cache.', 'スキャンは Steam ストアで行ってください。このサイトでは保存済みキャッシュを使用します。'],
+    ['请在已登录的 Steam 商店页面中扫描家庭库。', 'Sign in to the Steam store to scan your family library.', 'Steam ストアにログインしてからファミリーライブラリをスキャンしてください。'],
+    ['无法读取登录凭据，请登录 Steam 商店后刷新页面。', 'Could not read credentials. Sign in to the Steam store and reload.', '認証情報を取得できません。Steam ストアにログインして再読み込みしてください。'],
+    ['正在读取家庭组……', 'Loading Steam family…', 'Steam ファミリーを読み込み中…'],
+    ['当前账号没有可读取的 Steam 家庭组。', 'No accessible Steam family was found for this account.', 'このアカウントで読み込める Steam ファミリーがありません。'],
+    ['无法确认当前账号 SteamID，未覆盖已保存的家庭库。', 'Could not verify the account SteamID. The saved family library was preserved.', 'アカウントの SteamID を確認できません。保存済みライブラリは保持されています。'],
+    ['正在扫描家庭库游戏……', 'Scanning family library games…', 'ファミリーのゲームをスキャン中…'],
+    ['游戏已读取，部分成员昵称暂时无法获取，将显示 SteamID。', 'Games loaded. Some member names are unavailable; SteamIDs will be shown.', 'ゲームを読み込みました。一部メンバーの名前を取得できないため、SteamID を表示します。'],
+    ['扫描期间登录账号已变化，未保存结果。', 'The signed-in account changed during the scan. Results were not saved.', 'スキャン中にアカウントが変わったため、結果を保存しませんでした。'],
+    ['Steam 家庭', 'Steam family', 'Steam ファミリー'],
+    ['扫描完成，已缓存 {count} 个家庭库游戏。', 'Scan complete. Family games cached: {count}.', 'スキャンが完了しました。{count} 件のゲームをキャッシュしました。'],
+    ['家庭库扫描失败，原缓存已保留。', 'Family scan failed. The existing cache was preserved.', 'ファミリーのスキャンに失敗しました。既存のキャッシュは保持されています。'],
+    ['我的家庭库', 'My family library', 'ファミリーライブラリ'],
+    ['查看家庭库贡献统计、最近购入与扫描管理', 'View family contributions, recent purchases and scan controls', 'ファミリーの提供状況・最近の購入・スキャン管理を表示'],
+    ['Steam 家庭库', 'Steam family library', 'Steam ファミリーライブラリ'],
+    ['请等待扫描完成后再清空缓存。', 'Wait for the scan to finish before clearing the cache.', 'スキャンが完了してからキャッシュを削除してください。'],
+    ['确定清空本脚本保存的家庭库记录？', 'Clear the family library records saved by this script?', 'このスクリプトが保存したファミリーライブラリの記録を削除しますか？'],
+    ['当前账号的家庭库缓存已清空。', 'The family cache for this account was cleared.', 'このアカウントのファミリーキャッシュを削除しました。'],
+    ['清空缓存', 'Clear cache', 'キャッシュを削除'],
+    ['最近购入的游戏', 'Recently purchased games', '最近購入したゲーム'],
+    ['按接口记录的最早购入时间排序；绿色表示最近 30 天购入且仅一位成员拥有。', 'Sorted by earliest recorded purchase. Green indicates purchases within 30 days owned by only one member.', 'API に記録された最も早い購入日時順です。緑色は 30 日以内の購入で、所有者が 1 人のみのゲームを示します。'],
+    ['搜索游戏或贡献者', 'Search games or contributors', 'ゲームや提供者を検索'],
+    ['搜索家庭库游戏', 'Search family library games', 'ファミリーのゲームを検索'],
+    ['游戏名称', 'Game', 'ゲーム名'],
+    ['记录的最早购入时间', 'Earliest recorded purchase', '記録上の最も早い購入日時'],
+    ['贡献者', 'Contributors', '提供者'],
+    ['{name} · {count} 个游戏 · 上次扫描：{date}', '{name} · {count} games · Last scan: {date}', '{name} · {count} 件のゲーム · 最終スキャン：{date}'],
+    ['暂无当前账号的家庭库缓存。', 'No family library cache for this account.', 'このアカウントのファミリーキャッシュはありません。'],
+    ['家庭成员贡献统计', 'Family member contributions', 'ファミリーメンバーの提供状況'],
+    ['单独贡献', 'Sole owner', '単独所有'],
+    ['{count} 人共同拥有', 'Owned by {count} members', '{count} 人が所有'],
+    ['{owner}\n{category}：{count} 个游戏\n该成员拥有总数：{total} 个\n占该成员游戏的比例：{percent}%', '{owner}\n{category}: {count} games\nMember’s total: {total} games\nShare of member’s games: {percent}%', '{owner}\n{category}：{count} 件\nこのメンバーの所有総数：{total} 件\nこのメンバーのゲームに占める割合：{percent}%'],
+    ['柱条按拥有同一游戏的成员人数分段；悬停查看数量。统计包含当前账号，不代表家庭实际可用的同时游玩份数。', 'Bars are split by the number of members owning each game; hover for counts. Includes this account and does not represent available simultaneous copies.', '棒グラフは同じゲームを所有するメンバー数で区分されています。ホバーで件数を確認できます。現在のアカウントも含み、同時プレイ可能な本数を示すものではありません。'],
+    ['未知', 'Unknown', '不明'],
+    ['在家庭库中', 'In family library', 'ファミリーで所有'],
+    ['您和家庭成员拥有此游戏', 'You and family members own this game', 'あなたとファミリーメンバーがこのゲームを所有しています'],
+    ['您的 Steam 家庭库中已有此游戏', 'This game is already in your Steam family library', 'このゲームは Steam ファミリーライブラリにあります'],
+    ['查看贡献者（{count}）', 'View contributors ({count})', '提供者を表示（{count}）'],
+    ['马上开玩', 'Play now', '今すぐプレイ'],
+    ['好友批量留言', 'Bulk profile comments', 'フレンドへの一括コメント'],
+    ['勾选下方已加载的好友，向其个人主页发送评论。', 'Select loaded friends below to comment on their profiles.', '読み込み済みのフレンドを選択し、プロフィールにコメントを送信します。'],
+    ['已加载好友', 'Loaded friends', '読み込み済みフレンド'],
+    ['在线好友', 'Online friends', 'オンラインのフレンド'],
+    ['自定义分组', 'Custom groups', 'カスタムグループ'],
+    ['自定义好友分组', 'Custom friend groups', 'フレンドのカスタムグループ'],
+    ['新分组名称', 'New group name', '新しいグループ名'],
+    ['创建分组', 'Create group', 'グループを作成'],
+    ['选择分组', 'Select a group', 'グループを選択'],
+    ['将已选好友加入分组', 'Add selected friends to group', '選択したフレンドをグループに追加'],
+    ['从分组移除已选好友', 'Remove selected friends from group', '選択したフレンドをグループから削除'],
+    ['删除分组', 'Delete group', 'グループを削除'],
+    ['输入要发送的评论', 'Enter a comment to send', '送信するコメントを入力'],
+    ['评论内容', 'Comment text', 'コメント内容'],
+    ['已选 {count} 位', 'Selected: {count}', '{count} 人を選択中'],
+    ['发送给已选好友', 'Send to selected friends', '選択したフレンドに送信'],
+    ['停止后续发送', 'Stop further sends', '以降の送信を停止'],
+    ['就绪。勾选好友并填写评论后发送。', 'Ready. Select friends and enter a comment to send.', '準備完了。フレンドを選択し、コメントを入力して送信してください。'],
+    ['好友工具', 'Friend tools', 'フレンドツール'],
+    ['仅统计当前页面已加载的好友。', 'Only friends loaded on this page are counted.', '現在のページに読み込まれたフレンドのみ集計します。'],
+    ['留言', 'Comments', 'コメント'],
+    ['留言设置', 'Comment settings', 'コメント設定'],
+    ['数据分析', 'Statistics', '統計'],
+    ['选择 {name}', 'Select {name}', '{name} を選択'],
+    ['勾选要发送评论的好友。', 'Select friends to receive your comment.', 'コメントを送信するフレンドを選択してください。'],
+    ['请输入分组名称。', 'Enter a group name.', 'グループ名を入力してください。'],
+    ['该分组已存在。', 'That group already exists.', 'そのグループは既に存在します。'],
+    ['已创建分组“{name}”。', 'Created group “{name}”.', 'グループ「{name}」を作成しました。'],
+    ['请先选择一个分组。', 'Select a group first.', '先にグループを選択してください。'],
+    ['请先勾选要加入分组的好友。', 'Select friends to add to the group first.', 'グループに追加するフレンドを選択してください。'],
+    ['已将 {count} 位好友加入“{name}”。', 'Added {count} friends to “{name}”.', '「{name}」に {count} 人のフレンドを追加しました。'],
+    ['请先勾选要移出分组的好友。', 'Select friends to remove from the group first.', 'グループから削除するフレンドを選択してください。'],
+    ['已从“{name}”移除 {count} 位好友。', 'Removed {count} friends from “{name}”.', '「{name}」から {count} 人のフレンドを削除しました。'],
+    ['确定删除好友分组“{name}”？', 'Delete friend group “{name}”?', 'フレンドグループ「{name}」を削除しますか？'],
+    ['已删除分组“{name}”。', 'Deleted group “{name}”.', 'グループ「{name}」を削除しました。'],
+    ['请先在 Steam 好友列表中选择至少一位好友。', 'Select at least one friend in the Steam friends list.', 'Steam のフレンド一覧から 1 人以上選択してください。'],
+    ['请输入评论内容。', 'Enter a comment.', 'コメントを入力してください。'],
+    ['评论超过 Steam 的 1000 字节限制。', 'The comment exceeds Steam’s 1000-byte limit.', 'コメントが Steam の上限である 1000 バイトを超えています。'],
+    ['未能读取 Steam 会话，请刷新好友页面后重试。', 'Could not read the Steam session. Reload the friends page and try again.', 'Steam のセッションを取得できません。フレンドページを再読み込みしてお試しください。'],
+    ['将向 {count} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？', 'Send the same comment to {count} selected friends’ profiles? This action cannot be undone.', '選択した {count} 人のフレンドのプロフィールに同じコメントを送信します。この操作は元に戻せません。続行しますか？'],
+    ['已确认，准备向 {count} 位好友发送……', 'Confirmed. Preparing to send to {count} friends…', '確認しました。{count} 人のフレンドへの送信を準備中…'],
+    ['已发送', 'Sent', '送信済み'],
+    ['失败', 'Failed', '失敗'],
+    ['待确认', 'Unconfirmed', '未確認'],
+    ['未发送', 'Not sent', '未送信'],
+    ['正在发送', 'Sending', '送信中'],
+    ['处理中', 'Processing', '処理中'],
+    ['已停止后续发送', 'Further sends stopped', '以降の送信を停止しました'],
+    ['请求失败', 'Request failed', 'リクエストに失敗しました'],
+    ['Steam 返回 HTTP {status}，已停止后续发送，请检查权限或等待限流解除', 'Steam returned HTTP {status}. Further sends stopped; check permissions or wait for the rate limit to expire.', 'Steam が HTTP {status} を返したため、以降の送信を停止しました。権限を確認するか、アクセス制限の解除をお待ちください。'],
+    ['请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发', 'Result unconfirmed. Further sends stopped; check profiles before retrying.', '結果が未確認のため、以降の送信を停止しました。再送信する前にプロフィールを確認してください。'],
+    ['处理完成', 'Processing complete', '処理が完了しました'],
+    ['Steam 未确认留言成功', 'Steam did not confirm the comment was posted', 'Steam からコメント投稿の成功を確認できませんでした'],
+    ['批量发送中断：{error}', 'Bulk send interrupted: {error}', '一括送信が中断されました：{error}'],
+    ['无法读取账号信息，请先登录 Steam 商店并刷新页面。', 'Sign in to the Steam store and refresh this page.', 'Steam ストアにログインしてから、このページを再読み込みしてください。'],
+    ['Steam 拒绝了购物车操作。', 'Steam rejected the cart operation.', 'Steam がカート操作を拒否しました。'],
+    ['无法读取商品：', 'Cannot read item: ', '商品を読み込めません：'],
+    ['选择购买版本', 'Choose an edition', '購入するエディションを選択'],
+    ['Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。', 'Steam did not confirm all items. Check the cart before retrying.', 'すべての商品の追加を確認できませんでした。再試行する前にカートを確認してください。'],
+    ['购物车工具', 'Cart tools', 'カートツール'],
+    ['购物车导入导出列表', 'Cart import/export list', 'カートのインポート・エクスポート一覧'],
+    ['一行一条，# 后为备注，输入自动保存。\n支持商店 / SteamDB 链接、AppID、app/730、sub/123、bundle/456。', 'One item per line; # starts a comment. Automatically saved.\nStore / SteamDB links, AppIDs, app/730, sub/123, bundle/456.', '1 行に 1 商品。# 以降はコメントです。入力は自動保存されます。\nストア / SteamDB のリンク、AppID、app/730、sub/123、bundle/456 に対応。'],
+    ['仅导入打折商品', 'Import discounted only', 'セール中の商品のみインポート'],
+    ['仅导出打折商品', 'Export discounted only', 'セール中の商品のみエクスポート'],
+    ['操作中……', 'Working…', '処理中…'],
+    ['导入', 'Import', 'インポート'],
+    ['请输入有效的商品链接或 ID。', 'Enter valid item links or IDs.', '有効な商品のリンクまたは ID を入力してください。'],
+    ['：格式有误', ': invalid format', '：形式が正しくありません'],
+    ['读取成功，选入清单；未提交', 'Read and selected; not submitted', '読み込み・選択済み、未送信'],
+    ['正在提交；尚未确认', 'Submitting; not yet confirmed', '送信中、未確認'],
+    ['服务端已确认加入', 'Server confirmed in cart', 'サーバーでカートへの追加を確認済み'],
+    ['提交失败，请核对购物车', 'Submission failed; check cart', '送信に失敗しました。カートを確認してください'],
+    ['提交结果待确认，先核对购物车，勿直接重试', 'Result unconfirmed; check cart before retrying', '結果は未確認です。再試行する前にカートを確認してください'],
+    ['读取商品 ', 'Reading item ', '商品を読み込み中 '],
+    ['读取成功，无可购买项目', 'Read; no purchase option', '読み込み済み、購入可能な商品なし'],
+    ['读取成功，未打折，跳过', 'Read; not discounted, skipped', '読み込み済み、セール対象外のためスキップ'],
+    ['；默认采用接口第一个可购买版本', '; first returned purchase option', '；API が最初に返した購入可能なエディションを使用'],
+    ['读取失败：', 'Read failed: ', '読み込み失敗：'],
+    ['没有符合条件的商品。', 'No matching items.', '条件に一致する商品がありません。'],
+    ['实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 {count} 项？', 'Actual editions and prices are listed in the text box. AppIDs use the first returned purchase option; cancel and use sub/ or bundle/ for another edition. Submit {count} items?', '購入するエディションと価格はテキスト欄に表示されています。AppID は API が最初に返した購入可能なエディションを使用します。別のエディションを指定する場合はキャンセルして sub/ または bundle/ を入力してください。{count} 件を送信しますか？'],
+    ['已取消提交，读取结果已保留。', 'Submission cancelled; read results retained.', '送信をキャンセルしました。読み込み結果は保持されています。'],
+    ['各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。', 'Per-item results saved in the text box. Refresh to verify; writes are never retried automatically.', '各商品の結果をテキスト欄に保存しました。カートを再読み込みして確認してください。書き込みリクエストは自動再送されません。'],
+    ['导出', 'Export', 'エクスポート'],
+    ['购物车为空或没有符合条件的商品。', 'Cart is empty or no items match.', 'カートが空か、条件に一致する商品がありません。'],
+    ['覆盖原有内容', 'Replace existing text', '既存の内容を上書き'],
+    ['追加到末尾', 'Append to existing text', '末尾に追加'],
+    ['导出方式', 'Export mode', 'エクスポート方法'],
+    ['导出完成。', 'Export complete.', 'エクスポートが完了しました。'],
+    ['输入接收人的 SteamID 或好友代码；留空暂不指定，取消则停止操作。', 'Recipient SteamID or friend code; leave blank to skip recipient, or cancel to stop.', '受取人の SteamID またはフレンドコードを入力してください。空欄なら受取人を指定せず、キャンセルで操作を停止します。'],
+    ['接收人 ID 无效。', 'Invalid recipient ID.', '受取人の ID が無効です。'],
+    ['服务端已确认 {confirmed} 项；失败 {failed} 项；待确认 {unconfirmed} 项；未提交 {unsent} 项。', 'Server confirmed: {confirmed}; failed: {failed}; unconfirmed: {unconfirmed}; not submitted: {unsent}.', '確認済み：{confirmed} 件、失敗：{failed} 件、未確認：{unconfirmed} 件、未送信：{unsent} 件。'],
+    ['已复核：原有私密购买状态未变化。', 'Verified: original private purchase choices are unchanged.', '確認済み：元の非公開購入設定は変更されていません。'],
+    ['警告：Steam 返回的私密状态发生变化，请在原生购物车核对。', 'Warning: Steam returned changed privacy flags. Check the native cart.', '警告：Steam が返した非公開設定が変わっています。Steam のカートで確認してください。'],
+    ['暂未确认私密状态，请在原生购物车核对。', 'Privacy status could not be verified. Check the native cart.', '非公開設定を確認できませんでした。Steam のカートで確認してください。'],
+    ['操作已停止，不会取消私密标记重试：', 'Stopped; will not clear privacy to retry: ', '操作を停止しました。非公開設定を解除して再試行することはありません：'],
+    ['转送礼', 'Set as gift', 'ギフト用に変更'],
+    ['转自用', 'Set for myself', '自分用に変更'],
+    ['复制', 'Copy', 'コピー'],
+    ['已复制。', 'Copied.', 'コピーしました。'],
+    ['清除文本', 'Clear text', 'テキストを消去'],
+    ['清除文本框和已保存的列表？', 'Clear the text and saved list?', 'テキスト欄と保存済み一覧を消去しますか？'],
+    ['重新读取', 'Reload saved text', '保存内容を読み込む'],
+    ['重新读取保存的列表？', 'Reload the saved list?', '保存済みの一覧を読み込みますか？'],
+    ['购物车历史', 'Cart history', 'カート履歴'],
+    ['刷新购物车', 'Refresh cart', 'カートを再読み込み'],
+    ['清空购物车', 'Empty cart', 'カートを空にする'],
+    ['确定移除购物车中的所有商品？', 'Remove every item from the cart?', 'カートからすべての商品を削除しますか？'],
+    ['提取当前已加载商品', 'Extract loaded items', '読み込み済みの商品を抽出'],
+    ['用当前商品列表覆盖已保存的文本？', 'Replace the saved text with these items?', '保存済みテキストを現在の商品一覧で上書きしますか？'],
+    ['已保存商品列表，可前往购物车批量导入。', 'List saved. Open the cart to import it.', '商品一覧を保存しました。カートで一括インポートできます。'],
+    ['✓ 已在购物车中', '✓ In cart', '✓ カート内'],
+    ['＋ 加入购物车', '＋ Add to cart', '＋ カートに追加'],
+    ['未找到可购买版本，可能尚未发行、免费或受地区限制。', 'No purchase options: unreleased, free, or region restricted.', '購入可能なエディションがありません。未発売・無料・地域制限の可能性があります。'],
+    ['✓ 已提交加购', '✓ Submitted', '✓ 追加を送信済み'],
+    ['已在购物车中', 'In Cart', 'カート内'],
+    ['加入购物车', 'Add to Cart', 'カートに追加'],
+    ['请求已取消', 'Request cancelled', 'リクエストをキャンセルしました'],
+    ['网络请求失败', 'Network request failed', 'ネットワークリクエストに失敗しました'],
+    ['请求超时', 'Request timed out', 'リクエストがタイムアウトしました'],
+    ['网络请求无法启动', 'Could not start network request', 'ネットワークリクエストを開始できません'],
+    ['接口返回了无效 JSON', 'The API returned invalid JSON', 'API が無効な JSON を返しました'],
+    ['排队任务已取消', 'Queued task cancelled', '待機中のタスクをキャンセルしました'],
+    ['接口返回了无效数据', 'The API returned invalid data', 'API が無効なデータを返しました'],
+    ['无效购买选项', 'Invalid purchase option', '購入オプションが無効です'],
+    ['无效商品价格', 'Invalid item price', '商品の価格が無効です'],
+    ['无效折扣', 'Invalid discount', '割引が無効です'],
+    ['缺少商品列表', 'Missing item list', '商品一覧がありません'],
+    ['无效商品', 'Invalid item', '商品が無効です'],
+    ['无效购买选项列表', 'Invalid purchase option list', '購入オプション一覧が無効です'],
+    ['缺少购物车响应', 'Missing cart response', 'カートの応答がありません'],
+    ['缺少购物车项目列表', 'Missing cart item list', 'カートの商品一覧がありません'],
+    ['无效购物车项目', 'Invalid cart item', 'カートの商品が無効です'],
+    ['无效购物车用途标记', 'Invalid cart usage flags', 'カートの用途設定が無効です'],
+    ['Steam 未确认购物车操作成功', 'Steam did not confirm the cart operation', 'Steam からカート操作の成功を確認できませんでした'],
+    ['购物车列表无效，无法导出。', 'Invalid cart list; export cancelled.', 'カート一覧が無効なため、エクスポートできません。'],
+    ['购物车列表无效，未执行修改。', 'Invalid cart list; no changes made.', 'カート一覧が無効なため、変更していません。'],
+    ['Steam 返回了无效的家庭库数据。', 'Steam returned invalid family library data.', 'Steam が無効なファミリーライブラリのデータを返しました。'],
+    ['家庭库缓存账号或结构无效', 'Invalid family cache account or structure', 'ファミリーキャッシュのアカウントまたは構造が無効です'],
+    ['家庭成员列表无效，原缓存已保留。', 'Invalid family member list. Existing cache preserved.', 'ファミリーメンバー一覧が無効です。既存のキャッシュは保持されています。'],
+    ['家庭组账号与当前登录账号不一致，原缓存已保留。', 'The family account does not match the signed-in account. Existing cache preserved.', 'ファミリーのアカウントとログイン中のアカウントが一致しません。既存のキャッシュは保持されています。'],
+    ['家庭库游戏列表无效，原缓存已保留。', 'Invalid family game list. Existing cache preserved.', 'ファミリーのゲーム一覧が無効です。既存のキャッシュは保持されています。']
+  ];
+
+  // ---- i18n/index.js ----
+  const LANGUAGE_STORAGE_KEY = 'sse_language';
+  const SUPPORTED_LANGUAGES = ['auto', 'zh-CN', 'en', 'ja'];
+
+  function createI18n({ read = (key, fallback) => GM_getValue(key, fallback), browser = typeof navigator === 'undefined' ? {} : navigator } = {}) {
+    let preference = 'auto';
+    try {
+      const saved = read(LANGUAGE_STORAGE_KEY, 'auto');
+      if (SUPPORTED_LANGUAGES.includes(saved)) preference = saved;
+    } catch (_) { /* A storage failure must not prevent the UI from starting. */ }
+    const normalize = value => {
+      if (typeof value !== 'string') return null;
+      const primary = value.toLowerCase().replace(/_/g, '-').split('-')[0];
+      return primary === 'zh' ? 'zh-CN' : primary === 'en' ? 'en' : primary === 'ja' ? 'ja' : null;
+    };
+    const languages = [...(Array.isArray(browser.languages) ? browser.languages : []), browser.language];
+    const language = preference === 'auto' ? languages.map(normalize).find(Boolean) || 'en' : preference;
+    const locale = { 'zh-CN': 'zh-CN', en: 'en-US', ja: 'ja-JP' }[language];
+    const column = { 'zh-CN': 0, en: 1, ja: 2 }[language];
+    const messages = new Map(I18N_MESSAGES.map(row => [row[0], row[column] || row[1] || row[0]]));
+    const names = new Map();
+    function displayName(type, code, fallback) {
+      try {
+        if (!names.has(type)) names.set(type, new Intl.DisplayNames([locale], { type }));
+        return names.get(type).of(code) || fallback;
+      } catch (_) { return fallback || code; }
+    }
+    return {
+      preference, language, locale,
+      listSeparator: language === 'en' ? ', ' : '、',
+      t(message, values = {}) {
+        return (messages.get(message) || message).replace(/\{(\w+)\}/g, (placeholder, key) =>
+          Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : placeholder);
+      },
+      countryName(country) { return displayName('region', country.code, language === 'zh-CN' ? country.name : country.nameEn); },
+      currencyName(region) {
+        const special = { SASIA_USD: '南亚 - 美元', CIS_USD: '独联体 - 美元', LATAM_USD: '拉丁美洲 - 美元', MENA_USD: '中东及北非 - 美元' };
+        return special[region.id] ? this.t(special[region.id]) : displayName('currency', region.currency, region.label);
+      }
+    };
+  }
+
+  // Settings are applied together on reload, matching the existing settings workflow.
+  const i18n = createI18n();
+  const t = (message, values) => i18n.t(message, values);
 
   // ---- config.js ----
   const STORAGE_KEY_REGION_ID = 'sapx_target_region_id_v1';
@@ -769,22 +1110,22 @@
     return null;
   }
 
-  function invalidResponse(message = '接口返回了无效数据') { return Object.assign(new Error(message), { kind: 'invalid-response' }); }
+  function invalidResponse(message = t('接口返回了无效数据')) { return Object.assign(new Error(message), { kind: 'invalid-response' }); }
   function validatePurchaseOption(option) {
     if (!option || typeof option !== 'object' ||
-        (!itemRef('package', option.packageid) && !itemRef('bundle', option.bundleid))) throw invalidResponse('无效购买选项');
+        (!itemRef('package', option.packageid) && !itemRef('bundle', option.bundleid))) throw invalidResponse(t('无效购买选项'));
     for (const key of ['final_price_in_cents', 'original_price_in_cents']) {
-      if (option[key] != null && (!/^\d+$/.test(String(option[key])) || !Number.isSafeInteger(Number(option[key])))) throw invalidResponse('无效商品价格');
+      if (option[key] != null && (!/^\d+$/.test(String(option[key])) || !Number.isSafeInteger(Number(option[key])))) throw invalidResponse(t('无效商品价格'));
     }
-    if (option.discount_pct != null && (!Number.isFinite(Number(option.discount_pct)) || Number(option.discount_pct) < 0 || Number(option.discount_pct) > 100)) throw invalidResponse('无效折扣');
+    if (option.discount_pct != null && (!Number.isFinite(Number(option.discount_pct)) || Number(option.discount_pct) < 0 || Number(option.discount_pct) > 100)) throw invalidResponse(t('无效折扣'));
     return option;
   }
   function validateStoreItems(data) {
     const items = data?.response?.store_items;
-    if (!Array.isArray(items)) throw invalidResponse('缺少商品列表');
+    if (!Array.isArray(items)) throw invalidResponse(t('缺少商品列表'));
     for (const item of items) {
-      if (!item || typeof item !== 'object') throw invalidResponse('无效商品');
-      if (item.purchase_options != null && !Array.isArray(item.purchase_options)) throw invalidResponse('无效购买选项列表');
+      if (!item || typeof item !== 'object') throw invalidResponse(t('无效商品'));
+      if (item.purchase_options != null && !Array.isArray(item.purchase_options)) throw invalidResponse(t('无效购买选项列表'));
       item.purchase_options?.forEach(validatePurchaseOption);
       if (item.best_purchase_option) validatePurchaseOption(item.best_purchase_option);
     }
@@ -792,15 +1133,15 @@
   }
   function validateCartResponse(data, method) {
     const response = data?.response;
-    if (!response || typeof response !== 'object' || Array.isArray(response)) throw invalidResponse('缺少购物车响应');
+    if (!response || typeof response !== 'object' || Array.isArray(response)) throw invalidResponse(t('缺少购物车响应'));
     if (method === 'GetCart') {
-      if (!response.cart || !Array.isArray(response.cart.line_items)) throw invalidResponse('缺少购物车项目列表');
+      if (!response.cart || !Array.isArray(response.cart.line_items)) throw invalidResponse(t('缺少购物车项目列表'));
       for (const item of response.cart.line_items) {
         if (!item || !/^\d+$/.test(String(item.line_item_id)) ||
-            (!itemRef('package', item.packageid) && !itemRef('bundle', item.bundleid))) throw invalidResponse('无效购物车项目');
-        if (item.flags != null && (typeof item.flags !== 'object' || Array.isArray(item.flags))) throw invalidResponse('无效购物车用途标记');
+            (!itemRef('package', item.packageid) && !itemRef('bundle', item.bundleid))) throw invalidResponse(t('无效购物车项目'));
+        if (item.flags != null && (typeof item.flags !== 'object' || Array.isArray(item.flags))) throw invalidResponse(t('无效购物车用途标记'));
         for (const key of ['is_gift', 'is_private']) {
-          if (item.flags?.[key] != null && typeof item.flags[key] !== 'boolean') throw invalidResponse('无效购物车用途标记');
+          if (item.flags?.[key] != null && typeof item.flags[key] !== 'boolean') throw invalidResponse(t('无效购物车用途标记'));
         }
       }
     }
@@ -854,7 +1195,7 @@
           if (!transient || attempt >= retryLimit || signal?.aborted) throw error;
           task.warn('retry', '读取暂时失败，稍后重试', { attempt: attempt + 1, kind: error.kind, status: error.status });
           await new Promise((resolve, reject) => {
-            const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(requestError('aborted', '请求已取消')); };
+            const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(requestError('aborted', t('请求已取消'))); };
             const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, 1000 * 2 ** attempt);
             signal?.addEventListener('abort', abort, { once: true });
             if (signal?.aborted) abort();
@@ -878,7 +1219,7 @@
         if (error) reject(error);
         else resolve(value);
       };
-      const abort = () => { finish(requestError('aborted', '请求已取消')); handle?.abort(); };
+      const abort = () => { finish(requestError('aborted', t('请求已取消'))); handle?.abort(); };
       if (signal?.aborted) { abort(); return; }
       signal?.addEventListener('abort', abort, { once: true });
       try {
@@ -895,11 +1236,11 @@
             if ((response.status >= 200 && response.status < 300) || (response.status === 0 && response.responseText)) finish(null, response);
             else finish(requestError('http', 'HTTP ' + response.status, response.status));
           },
-          onerror: () => finish(requestError('network', '网络请求失败')),
-          ontimeout: () => finish(requestError('timeout', '请求超时')),
-          onabort: () => finish(requestError('aborted', '请求已取消'))
+          onerror: () => finish(requestError('network', t('网络请求失败'))),
+          ontimeout: () => finish(requestError('timeout', t('请求超时'))),
+          onabort: () => finish(requestError('aborted', t('请求已取消')))
         });
-      } catch (_) { finish(requestError('network', '网络请求无法启动')); }
+      } catch (_) { finish(requestError('network', t('网络请求无法启动'))); }
     });
   }
   async function gmGet(url, options) { return (await gmRequest(url, options)).responseText; }
@@ -918,12 +1259,12 @@
       const response = await fetch(url, { ...options, signal: controller.signal });
       if (!response.ok) throw requestError('http', 'HTTP ' + response.status, response.status);
       let data;
-      try { data = await response.json(); } catch (_) { throw requestError('invalid-response', '接口返回了无效 JSON'); }
+      try { data = await response.json(); } catch (_) { throw requestError('invalid-response', t('接口返回了无效 JSON')); }
       task.end('请求完成', { status: response.status });
       return { data, headers: response.headers };
     } catch (cause) {
-      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? '请求超时' : '请求已取消')
-        : cause.kind ? cause : requestError('network', '网络请求失败');
+      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? t('请求超时') : t('请求已取消'))
+        : cause.kind ? cause : requestError('network', t('网络请求失败'));
       task.fail(error);
       throw error;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
@@ -933,12 +1274,12 @@
     constructor(concurrency = 4) { this.concurrency = concurrency; this.running = 0; this.queue = []; }
     enqueue(task, { signal } = {}) {
       return new Promise((resolve, reject) => {
-        if (signal?.aborted) { reject(requestError('aborted', '排队任务已取消')); return; }
+        if (signal?.aborted) { reject(requestError('aborted', t('排队任务已取消'))); return; }
         const job = { task, resolve, reject, signal };
         job.abort = () => {
           const index = this.queue.indexOf(job);
           if (index >= 0) this.queue.splice(index, 1);
-          reject(requestError('aborted', '排队任务已取消'));
+          reject(requestError('aborted', t('排队任务已取消')));
         };
         signal?.addEventListener('abort', job.abort, { once: true });
         this.queue.push(job);
@@ -953,7 +1294,7 @@
       job.signal?.removeEventListener('abort', job.abort);
       this.running++;
       Promise.resolve().then(() => {
-        if (job.signal?.aborted) throw requestError('aborted', '排队任务已取消');
+        if (job.signal?.aborted) throw requestError('aborted', t('排队任务已取消'));
         return job.task();
       }).then(job.resolve).catch(job.reject).finally(() => { this.running--; this._deq(); });
     }
@@ -973,7 +1314,7 @@
       location.reload();
     } catch (error) {
       diagnostics.scope('cache').error('clear.failed', '清除脚本缓存失败', { error });
-      window.alert('清除缓存失败，请查看脚本日志。');
+      window.alert(t('清除缓存失败，请查看脚本日志。'));
     }
   }
 
@@ -1053,58 +1394,43 @@
     if (root) return root;
     root = document.createElement('div');
     root.id = UI_ROOT_ID;
-    root.innerHTML =
-      '<div class="sapx-backdrop"></div>' +
-      '<div class="sapx-panel" role="dialog" aria-modal="true" aria-label="Steam Store Enhancer 设置">' +
-      '<div class="sapx-header">' +
-      '<div class="sapx-title">Steam Store Enhancer 设置</div>' +
-      '<button class="sapx-close" type="button" aria-label="Close">×</button>' +
-      '</div>' +
-      '<div class="sapx-body">' +
-      '<div class="sapx-error" id="sse-recovery" role="status"></div>' +
-      '<div class="sapx-field">' +
-      '<div class="sapx-label">额外显示的地区</div>' +
-      '<select class="sapx-select" id="sapx-region-select"></select>' +
-      '</div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-extra-currency">额外地区价格显示货币</label><select class="sapx-select" id="sse-extra-currency"></select></div>' +
-      
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-extra-enabled" type="checkbox" />启用额外地区价格</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-convert-enabled" type="checkbox" />启用价格转换</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-cart-enabled" type="checkbox" />启用快速加购与购物车管理</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-family-enabled" type="checkbox" />启用家庭库游戏标记</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-restrictions-enabled" type="checkbox" />显示游戏受限状态</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-wishlist-sale-enabled" type="checkbox" />显示愿望单及商店列表折扣倒计时</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-game-hover-enabled" type="checkbox" />悬停时显示游戏详情</label></div>' +
-      '<div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-family-auto" type="checkbox" />每隔 24 小时自动扫描家庭库</label></div>' +
-      '<div class="sapx-field"><button class="sapx-btn sapx-btn-ghost" type="button" id="sse-family-open">管理家庭库：扫描、贡献统计与最近购入</button></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-convert-region">价格转换目标地区</label><select class="sapx-select" id="sse-convert-region"></select></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-log">日志等级</label><select class="sapx-select" id="sse-log"><option value="debug">debug · 全部步骤</option><option value="info">info · 运行概况</option><option value="warn">warn · 警告和错误</option><option value="error">error · 仅错误</option><option value="off">off · 关闭</option></select></div>' +
-      '<div class="sapx-field"><button class="sapx-btn sapx-btn-ghost" type="button" id="sse-copy-logs">复制诊断日志</button></div>' +
-      '<details class="sapx-details" id="sapx-adv">' +
-      '<summary>更多设置</summary>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-cart-language">购物车工具语言</label><select class="sapx-select" id="sse-cart-language"><option value="ZH">中文</option><option value="EN">English</option></select></div>' +
-      '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-cart-country" type="checkbox" />显示账号地区</label></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-symbol">转换后的货币符号</label><input class="sapx-input" id="sse-symbol" type="text" maxlength="20" /></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-position">货币符号位置</label><select class="sapx-select" id="sse-position"><option value="before">价格之前</option><option value="after">价格之后</option></select></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-cache-hours">汇率缓存有效期（小时）</label><input class="sapx-input" id="sse-cache-hours" type="number" min="0.01" step="any" /></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-restriction-days">Steam 受限补查缓存有效期（天，1—365）</label><input class="sapx-input" id="sse-restriction-days" type="number" min="1" max="365" step="1" /></div>' +
-      '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-custom-enabled" type="checkbox" />使用自定义汇率</label></div>' +
-      '<div class="sapx-field"><label class="sapx-label" for="sse-rate">自定义汇率（1 单位目标货币可兑换的原货币数量）</label><input class="sapx-input" id="sse-rate" type="number" min="0.000001" step="any" /></div>' +
-      '<div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-disable-market" type="checkbox" />在市场首页禁用价格转换</label></div>' +
-      '<div class="sapx-error" id="sse-error" role="alert"></div>' +
-      '<div class="sapx-row">' +
-      '<label class="sapx-check">' +
-      '<input class="sapx-checkbox" id="sapx-show-code" type="checkbox" />' +
-      '<span>显示地区代码（例如 CN / US）</span>' +
-      '</label>' +
-      '</div>' +
-      '</details>' +
-      '</div>' +
-      '<div class="sapx-footer">' +
-      '<button class="sapx-btn sapx-btn-ghost" type="button" id="sapx-cancel">取消</button>' +
-      '<button class="sapx-btn sapx-btn-primary" type="button" id="sapx-save">保存并刷新</button>' +
-      '</div>' +
-      '</div>';
+    root.lang = i18n.language;
+    root.innerHTML = `
+      <div class="sapx-backdrop"></div>
+      <div class="sapx-panel" role="dialog" aria-modal="true" aria-label="${t('Steam Store Enhancer 设置')}">
+        <div class="sapx-header"><div class="sapx-title">${t('Steam Store Enhancer 设置')}</div><button class="sapx-close" type="button" aria-label="${t('关闭')}">×</button></div>
+        <div class="sapx-body">
+          <div class="sapx-error" id="sse-recovery" role="status"></div>
+          <div class="sapx-field"><label class="sapx-label" for="sse-language">${t('界面语言')}</label><select class="sapx-select" id="sse-language"><option value="auto">${t('自动（跟随浏览器）')}</option><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select></div>
+          <div class="sapx-field"><label class="sapx-label" for="sapx-region-select">${t('额外显示的地区')}</label><select class="sapx-select" id="sapx-region-select"></select></div>
+          <div class="sapx-field"><label class="sapx-label" for="sse-extra-currency">${t('额外地区价格显示货币')}</label><select class="sapx-select" id="sse-extra-currency"></select></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-extra-enabled" type="checkbox" />${t('启用额外地区价格')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-convert-enabled" type="checkbox" />${t('启用价格转换')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-cart-enabled" type="checkbox" />${t('启用快速加购与购物车管理')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-family-enabled" type="checkbox" />${t('启用家庭库游戏标记')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-restrictions-enabled" type="checkbox" />${t('显示游戏受限状态')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-wishlist-sale-enabled" type="checkbox" />${t('显示愿望单及商店列表折扣倒计时')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-game-hover-enabled" type="checkbox" />${t('悬停时显示游戏详情')}</label></div>
+          <div class="sapx-field"><label class="sapx-check"><input class="sapx-checkbox" id="sse-family-auto" type="checkbox" />${t('每隔 24 小时自动扫描家庭库')}</label></div>
+          <div class="sapx-field"><button class="sapx-btn sapx-btn-ghost" type="button" id="sse-family-open">${t('管理家庭库：扫描、贡献统计与最近购入')}</button></div>
+          <div class="sapx-field"><label class="sapx-label" for="sse-convert-region">${t('价格转换目标地区')}</label><select class="sapx-select" id="sse-convert-region"></select></div>
+          <div class="sapx-field"><label class="sapx-label" for="sse-log">${t('日志等级')}</label><select class="sapx-select" id="sse-log"><option value="debug">${t('debug · 全部步骤')}</option><option value="info">${t('info · 运行概况')}</option><option value="warn">${t('warn · 警告和错误')}</option><option value="error">${t('error · 仅错误')}</option><option value="off">${t('off · 关闭')}</option></select></div>
+          <div class="sapx-field"><button class="sapx-btn sapx-btn-ghost" type="button" id="sse-copy-logs">${t('复制诊断日志')}</button></div>
+          <details class="sapx-details" id="sapx-adv"><summary>${t('更多设置')}</summary>
+            <div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-cart-country" type="checkbox" />${t('显示账号地区')}</label></div>
+            <div class="sapx-field"><label class="sapx-label" for="sse-symbol">${t('转换后的货币符号')}</label><input class="sapx-input" id="sse-symbol" type="text" maxlength="20" /></div>
+            <div class="sapx-field"><label class="sapx-label" for="sse-position">${t('货币符号位置')}</label><select class="sapx-select" id="sse-position"><option value="before">${t('价格之前')}</option><option value="after">${t('价格之后')}</option></select></div>
+            <div class="sapx-field"><label class="sapx-label" for="sse-cache-hours">${t('汇率缓存有效期（小时）')}</label><input class="sapx-input" id="sse-cache-hours" type="number" min="0.01" step="any" /></div>
+            <div class="sapx-field"><label class="sapx-label" for="sse-restriction-days">${t('Steam 受限补查缓存有效期（天，1—365）')}</label><input class="sapx-input" id="sse-restriction-days" type="number" min="1" max="365" step="1" /></div>
+            <div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-custom-enabled" type="checkbox" />${t('使用自定义汇率')}</label></div>
+            <div class="sapx-field"><label class="sapx-label" for="sse-rate">${t('自定义汇率（1 单位目标货币可兑换的原货币数量）')}</label><input class="sapx-input" id="sse-rate" type="number" min="0.000001" step="any" /></div>
+            <div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sse-disable-market" type="checkbox" />${t('在市场首页禁用价格转换')}</label></div>
+            <div class="sapx-error" id="sse-error" role="alert"></div>
+            <div class="sapx-row"><label class="sapx-check"><input class="sapx-checkbox" id="sapx-show-code" type="checkbox" /><span>${t('显示地区代码（例如 CN / US）')}</span></label></div>
+          </details>
+        </div>
+        <div class="sapx-footer"><button class="sapx-btn sapx-btn-ghost" type="button" id="sapx-cancel">${t('取消')}</button><button class="sapx-btn sapx-btn-primary" type="button" id="sapx-save">${t('保存并刷新')}</button></div>
+      </div>`;
     document.documentElement.appendChild(root);
     const close = () => closeSettingsUI(root);
     root.querySelector('.sapx-backdrop').addEventListener('click', close);
@@ -1116,11 +1442,11 @@
       try {
         await GM_setClipboard(JSON.stringify({ level: diagnostics.getLevel(), records: diagnostics.records() }, null, 2), 'text');
         log.info('diagnostics.copy', '已复制当前页面最近的诊断日志');
-        root.querySelector('#sse-copy-logs').textContent = '已复制';
+        root.querySelector('#sse-copy-logs').textContent = t('已复制');
       } catch (error) {
         log.error('diagnostics.copy', '复制诊断日志失败', { error });
         root.querySelector('#sapx-adv').open = true;
-        root.querySelector('#sse-error').textContent = '日志复制失败，请重试。';
+        root.querySelector('#sse-error').textContent = t('日志复制失败，请重试。');
       }
     });
     return root;
@@ -1138,17 +1464,18 @@
     select.replaceChildren(...REGIONS.map(region => {
       const option = document.createElement('option');
       option.value = region.id;
-      option.textContent = region.label;
+      option.textContent = i18n.currencyName(region);
       return option;
     }));
     select.value = cur.id;
     showCode.checked = getShowRegionCode();
     const field = id => root.querySelector('#sse-' + id);
     const settings = conversion.setting;
+    field('language').value = i18n.preference;
     field('recovery').textContent = conversion.recoveryMessage || '';
     const originalCurrency = document.createElement('option');
     originalCurrency.value = '';
-    originalCurrency.textContent = '使用地区原币';
+    originalCurrency.textContent = t('使用地区原币');
     const currencyOptions = [...new Set(conversion.countries.map(country => country.currencyCode))].sort();
     field('extra-currency').replaceChildren(originalCurrency, ...currencyOptions.map(currency => {
       const option = document.createElement('option');
@@ -1165,12 +1492,11 @@
     field('wishlist-sale-enabled').checked = GM_getValue('sse_wishlist_sale_enabled', true);
     field('game-hover-enabled').checked = GM_getValue('sse_game_hover_enabled', true);
     field('family-auto').checked = GM_getValue('sse_family_auto', true);
-    field('cart-language').value = GM_getValue('sse_cart_language', 'ZH');
     field('cart-country').checked = GM_getValue('sse_cart_country', false);
     field('convert-region').replaceChildren(...conversion.countries.map(country => {
       const option = document.createElement('option');
       option.value = country.code;
-      option.textContent = country.name + ' (' + country.currencyCode + ')';
+      option.textContent = i18n.countryName(country) + ' (' + country.currencyCode + ')';
       return option;
     }));
     field('convert-region').value = settings.countyCode;
@@ -1182,7 +1508,7 @@
     field('rate').value = settings.customRate;
     field('disable-market').checked = settings.disableOnMarket;
     field('log').value = diagnostics.getLevel();
-    field('copy-logs').textContent = '复制诊断日志';
+    field('copy-logs').textContent = t('复制诊断日志');
     field('error').textContent = '';
     field('rate').disabled = !field('custom-enabled').checked;
     field('custom-enabled').onchange = () => { field('rate').disabled = !field('custom-enabled').checked; };
@@ -1191,12 +1517,12 @@
       const rate = Number(field('rate').value);
       const restrictionDays = Number(field('restriction-days').value);
       if (!Number.isInteger(restrictionDays) || restrictionDays < 1 || restrictionDays > 365) {
-        adv.open = true; field('error').textContent = 'Steam 受限补查缓存有效期必须为 1—365 的整数天。'; return;
+        adv.open = true; field('error').textContent = t('Steam 受限补查缓存有效期必须为 1—365 的整数天。'); return;
       }
       if (!Number.isFinite(hours) || hours <= 0 || (field('custom-enabled').checked && (!Number.isFinite(rate) || rate <= 0))) {
         log.warn('save.validate', '设置校验失败', { hours, customRateEnabled: field('custom-enabled').checked, rate });
         adv.open = true;
-        field('error').textContent = '缓存有效期和启用后的自定义汇率必须为大于 0 的数字。';
+        field('error').textContent = t('缓存有效期和启用后的自定义汇率必须为大于 0 的数字。');
         return;
       }
       const logLevel = field('log').value;
@@ -1221,7 +1547,7 @@
         GM_setValue('sse_wishlist_sale_enabled', field('wishlist-sale-enabled').checked);
         GM_setValue('sse_game_hover_enabled', field('game-hover-enabled').checked);
         GM_setValue('sse_family_auto', field('family-auto').checked);
-        GM_setValue('sse_cart_language', field('cart-language').value);
+        GM_setValue(LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES.includes(field('language').value) ? field('language').value : 'auto');
         GM_setValue('sse_cart_country', field('cart-country').checked);
         GM_setValue(STORAGE_KEY_REGION_ID, select.value);
         GM_setValue(STORAGE_KEY_SHOW_CODE, Boolean(showCode.checked));
@@ -1231,7 +1557,7 @@
       } catch (error) {
         log.error('save.failed', '保存设置失败', { error });
         adv.open = true;
-        field('error').textContent = '保存失败，请重试。';
+        field('error').textContent = t('保存失败，请重试。');
       }
     };
     root.classList.add('sapx-open');
@@ -1421,7 +1747,7 @@
   function formatMinorToCurrency(minor, currency) {
     const fd = getCurrencyFractionDigits(currency);
     const major = minor / Math.pow(10, fd);
-    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(major); } catch (e) { return String(major.toFixed(fd)) + ' ' + currency; }
+    try { return new Intl.NumberFormat(i18n.locale, { style: 'currency', currency }).format(major); } catch (e) { return String(major.toFixed(fd)) + ' ' + currency; }
   }
 
   function steamCentsToMinor(cents, currency) {
@@ -1438,8 +1764,8 @@
       const rate = quote.rate;
       const amount = minor / Math.pow(10, getCurrencyFractionDigits(source)) / rate;
       if (!(rate > 0) || !Number.isFinite(amount)) throw new Error('换算金额无效');
-      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
-        (quote.stale ? '（旧汇率 ' + new Date(quote.updatedAt).toLocaleString() + '）' : '');
+      return '≈ ' + new Intl.NumberFormat(i18n.locale, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
+        (quote.stale ? t('（旧汇率 {date}）', { date: new Date(quote.updatedAt).toLocaleString(i18n.locale) }) : '');
     } catch (error) {
       regionalLog.debug('conversion.fallback', '额外地区汇率不可用，显示原币价格', { source, target, error });
       return original;
@@ -1716,7 +2042,7 @@
 
   function upsertExtraInside(priceEl, region, formatted, price) {
     let span = priceEl.querySelector('.' + EXTRA_CLASS);
-    const kind = price?.completion ? '预计补齐 ' : price?.fullBundle ? '整包 ' : '';
+    const kind = price?.completion ? t('预计补齐 ') : price?.fullBundle ? t('整包 ') : '';
     const text = '(' + (getShowRegionCode() ? region.short + ' ' : '') + kind + formatted + ')';
     if (!span) {
       span = document.createElement('span');
@@ -1741,7 +2067,7 @@
     }
     const locked = status === 'region-locked';
     badge.className = 'sapx-region-status' + (locked ? ' sapx-region-locked' : '');
-    badge.textContent = locked ? '锁区' : status === 'request-failed' ? '价格暂时无法确认' : '未取得报价';
+    badge.textContent = locked ? t('锁区') : status === 'request-failed' ? t('价格暂时无法确认') : t('未取得报价');
     badge.setAttribute(MARK_ATTR, region.id);
     quoteStatusTimes.set(badge, Date.now() + (status === 'request-failed' ? 30000 : CACHE_TTL_MS));
   }
@@ -1795,7 +2121,7 @@
       price = await getPriceForItem(item, region, viewer);
       if (!priceEl.isConnected || scope?.active === false || viewer?.aborted) return;
       if (price?.ok) {
-        formatted = wantInitial ? (price.initialFormatted || price.finalFormatted) : price.finalFormatted;
+        formatted = price.free ? t('Free') : wantInitial ? (price.initialFormatted || price.finalFormatted) : price.finalFormatted;
         if (formatted && !price.free) {
           formatted = await formatRegionalDisplayPrice(wantInitial ? price.initial : price.final, price.currency, formatted);
         }
@@ -1842,7 +2168,7 @@
     const totalValue = Array.from(document.querySelectorAll('.i1XZFikuzME- .n9HLAjXXhvI-'))
       .find(element => element.getClientRects().length > 0) || document.querySelector('.i1XZFikuzME- .n9HLAjXXhvI-');
     const totalRow = totalValue?.closest('._1mIUrXeHG3k-') || Array.from(document.querySelectorAll('.i1XZFikuzME- > div'))
-      .find(row => /预计总额/.test(row.textContent));
+      .find(row => /预计总额|estimated total|推定合計|見積合計|小計/i.test(row.textContent));
     if (!items.length || !totalRow) {
       document.getElementById(CART_SUMMARY_ID)?.remove();
       regionalLog.debug('summary.wait', '购物车汇总等待页面节点', { items: items.length, totalRow: Boolean(totalRow) });
@@ -1893,15 +2219,15 @@
     }
 
     const unknownCount = unidentified + failed;
-    const title = priced && priced < items.length ? '目标地区已确认小计' : '目标地区预计付款';
+    const title = priced && priced < items.length ? t('目标地区已确认小计') : t('目标地区预计付款');
     const label = getShowRegionCode() ? title + ' (' + region.short + ')' : title;
 
     let html = '<div class="sapx-row"><div class="sapx-label">' + label + '：</div><div class="sapx-value">' + totalText + '</div></div>';
-    if (lockedCount > 0) html += '<div class="sapx-warn">目标地区有 ' + lockedCount + ' 项锁区，未计入小计</div>';
-    if (missingCount > 0) html += '<div class="sapx-warn">目标地区有 ' + missingCount + ' 项未取得报价，未计入小计</div>';
-    if (unknownCount > 0) html += '<div class="sapx-warn">有 ' + unknownCount + ' 项价格暂时无法确认，未计入小计</div>';
-    if (completionCount > 0) html += '<div class="sapx-warn">含 ' + completionCount + ' 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准</div>';
-    if (fullBundleCount > 0) html += '<div class="sapx-warn">含 ' + fullBundleCount + ' 项礼物捆绑包整包价，未按收礼人计算补齐</div>';
+    if (lockedCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项锁区，未计入小计', { count: lockedCount }) + '</div>';
+    if (missingCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项未取得报价，未计入小计', { count: missingCount }) + '</div>';
+    if (unknownCount > 0) html += '<div class="sapx-warn">' + t('有 {count} 项价格暂时无法确认，未计入小计', { count: unknownCount }) + '</div>';
+    if (completionCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准', { count: completionCount }) + '</div>';
+    if (fullBundleCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项礼物捆绑包整包价，未按收礼人计算补齐', { count: fullBundleCount }) + '</div>';
     if (box.innerHTML !== html) box.innerHTML = html;
     regionalLog.debug('summary.complete', '购物车额外地区汇总完成', {
       region: region.id,
@@ -2096,7 +2422,7 @@
         } catch (_) {
           setting = new Setting();
           needsSave = true;
-          this.recoveryMessage = '价格转换设置读取失败或已损坏，已恢复该模块默认设置。其他功能可继续使用。';
+          this.recoveryMessage = t('价格转换设置读取失败或已损坏，已恢复该模块默认设置。其他功能可继续使用。');
           log.warn('load.recovered', this.recoveryMessage);
           // Quarantine metadata only: never copy arbitrary stored fields into logs/backups.
           try { GM_setValue(STORAGE_KEY_SETTING + ':recovery', { recoveredAt: Date.now() }); } catch (_) {}
@@ -2112,7 +2438,7 @@
         if (needsSave) {
           try { storage.setObjValue(STORAGE_KEY_SETTING, setting); }
           catch (_) {
-            this.recoveryMessage = '价格转换设置暂时无法保存，当前使用安全设置；请检查脚本管理器的存储权限。';
+            this.recoveryMessage = t('价格转换设置暂时无法保存，当前使用安全设置；请检查脚本管理器的存储权限。');
             log.warn('load.storage-unavailable', this.recoveryMessage);
           }
         }
@@ -2387,7 +2713,7 @@
         const rate = quote?.rate;
         if (!rate) continue;
         const converted = Number.parseFloat((match.value / rate).toFixed(2));
-        const freshness = quote.stale ? ` · 旧汇率 ${new Date(quote.updatedAt).toLocaleString()}` : '';
+        const freshness = quote.stale ? t(' · 旧汇率 {date}', { date: new Date(quote.updatedAt).toLocaleString(i18n.locale) }) : '';
         const formatted = before ? `(${targetSymbol}${converted}${freshness})` : `(${converted}${targetSymbol}${freshness})`;
         result = result.substring(0, match.index) + match.raw + formatted + result.substring(match.index + match.length);
         convertedCount++;
@@ -3023,7 +3349,7 @@ targets = new Map([
       return value?.version === 2 && value.accounts && typeof value.accounts === 'object' && !Array.isArray(value.accounts) ? value.accounts : {};
     };
     const save = (steamid, cache) => {
-      if (!isValidFamilyCache(cache, steamid)) throw invalidResponse('家庭库缓存账号或结构无效');
+      if (!isValidFamilyCache(cache, steamid)) throw invalidResponse(t('家庭库缓存账号或结构无效'));
       const accounts = Object.fromEntries(Object.entries({ ...read(), [steamid]: cache })
         .filter(([id, value]) => isValidFamilyCache(value, id)).sort((a, b) => b[1].updated - a[1].updated).slice(0, 8));
       GM_setValue(key, { version: 2, accounts });
@@ -3104,14 +3430,14 @@ targets = new Map([
       try { identity = readIdentity(); } catch (_) {}
       const id = /^\d{17}$/.test(identity.steamid) ? identity.steamid :
         onStore && identity.token && identity.token === resolvedIdentity?.token ? resolvedIdentity.steamid : '';
-      if (!id) notice = '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      if (!id) notice = t('无法确认当前登录账号，未显示家庭库缓存。请登录后重试。');
       if (id === accountId) return false;
       accountId = id;
       retryAfter = 0;
       try { cache = cacheStore.load(id); }
       catch (error) { cache = null; log.warn('cache.load', '无法读取当前账号的家庭库缓存', { error }); }
       validatedCache = undefined;
-      notice = id ? '' : '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      notice = id ? '' : t('无法确认当前登录账号，未显示家庭库缓存。请登录后重试。');
       document.querySelectorAll('.sse-family-banner').forEach(node => node.remove());
       return true;
     }
@@ -3126,8 +3452,9 @@ targets = new Map([
     }
     function ownerName(id) { return cache?.names?.[String(id)] || String(id); }
     function gameDescription(game) {
-      const owners = game.owners.map(ownerName).join('、');
-      return '家庭库贡献者：' + owners + (game.time ? '\n记录的最早购入时间：' + new Date(game.time * 1000).toLocaleString() : '');
+      const owners = game.owners.map(ownerName).join(i18n.listSeparator);
+      return t('家庭库贡献者：{owners}{time}', { owners,
+        time: game.time ? t('\n记录的最早购入时间：{date}', { date: new Date(game.time * 1000).toLocaleString(i18n.locale) }) : '' });
     }
     async function api(method, token, params) {
       const task = log.begin('api.' + method);
@@ -3136,7 +3463,7 @@ targets = new Map([
       url.searchParams.set('access_token', token);
       Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
       const parsed = JSON.parse(await gmGet(url.href, { signal: scope.signal }));
-      if (!parsed.response || typeof parsed.response !== 'object') throw invalidResponse('Steam 返回了无效的家庭库数据。');
+      if (!parsed.response || typeof parsed.response !== 'object') throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
       task.end('家庭库接口请求完成');
       return parsed.response;
       } catch (error) { task.fail(error); throw error; }
@@ -3144,36 +3471,36 @@ targets = new Map([
     function refreshNotice() {
       if (!dialog) return;
       const scanning = Boolean(scanPromise);
-      const label = scanning ? '扫描中……' : '现在扫描家庭库';
+      const label = scanning ? t('扫描中……') : t('现在扫描家庭库');
       if (dialog.scanButton.textContent !== label) dialog.scanButton.textContent = label;
       const disabled = !onStore || scanning;
       if (dialog.scanButton.disabled !== disabled) dialog.scanButton.disabled = disabled;
-      const message = notice || (!onStore ? '请前往 Steam 商店扫描，本站使用已保存的缓存。' : '');
+      const message = notice || (!onStore ? t('请前往 Steam 商店扫描，本站使用已保存的缓存。') : '');
       if (dialog.notice.textContent !== message) dialog.notice.textContent = message;
     }
     function scan() {
       if (scanPromise) { log.debug('scan.join', '复用当前家庭库扫描'); return scanPromise; }
       const task = log.begin('scan', undefined, 'info');
       scanPromise = (async () => {
-        if (!onStore) throw new Error('请在已登录的 Steam 商店页面中扫描家庭库。');
+        if (!onStore) throw new Error(t('请在已登录的 Steam 商店页面中扫描家庭库。'));
         const identity = readIdentity();
-        if (!identity.token) throw new Error('无法读取登录凭据，请登录 Steam 商店后刷新页面。');
-        notice = '正在读取家庭组……'; refreshNotice();
+        if (!identity.token) throw new Error(t('无法读取登录凭据，请登录 Steam 商店后刷新页面。'));
+        notice = t('正在读取家庭组……'); refreshNotice();
         const family = await api('IFamilyGroupsService/GetFamilyGroupForUser', identity.token, { include_family_group_response: true });
-        if (!family.family_groupid || !family.family_group) throw new Error('当前账号没有可读取的 Steam 家庭组。');
+        if (!family.family_groupid || !family.family_group) throw new Error(t('当前账号没有可读取的 Steam 家庭组。'));
         const members = family.family_group.members;
-        if (!Array.isArray(members) || !members.length || members.some(member => !/^\d{17}$/.test(String(member?.steamid)))) throw invalidResponse('家庭成员列表无效，原缓存已保留。');
+        if (!Array.isArray(members) || !members.length || members.some(member => !/^\d{17}$/.test(String(member?.steamid)))) throw invalidResponse(t('家庭成员列表无效，原缓存已保留。'));
         task.debug('members', '家庭成员已读取', { count: members.length });
         // The API identifies the signed-in member even when the SSR page omits its SteamID.
         const self = identity.steamid || String(family.steamid || '');
-        if (!/^\d{17}$/.test(self)) throw new Error('无法确认当前账号 SteamID，未覆盖已保存的家庭库。');
-        if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse('家庭组账号与当前登录账号不一致，原缓存已保留。');
-        notice = '正在扫描家庭库游戏……'; refreshNotice();
+        if (!/^\d{17}$/.test(self)) throw new Error(t('无法确认当前账号 SteamID，未覆盖已保存的家庭库。'));
+        if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse(t('家庭组账号与当前登录账号不一致，原缓存已保留。'));
+        notice = t('正在扫描家庭库游戏……'); refreshNotice();
         const library = await api('IFamilyGroupsService/GetSharedLibraryApps', identity.token, {
           family_groupid: family.family_groupid, include_own: true, include_excluded: false, include_non_games: false
         });
         if (!Array.isArray(library.apps) || library.apps.some(app => !itemRef('app', app?.appid) ||
-            !Array.isArray(app.owner_steamids) || app.owner_steamids.some(id => !/^\d{17}$/.test(String(id))))) throw invalidResponse('家庭库游戏列表无效，原缓存已保留。');
+            !Array.isArray(app.owner_steamids) || app.owner_steamids.some(id => !/^\d{17}$/.test(String(id))))) throw invalidResponse(t('家庭库游戏列表无效，原缓存已保留。'));
         task.debug('library', '共享游戏列表已读取', { count: library.apps.length });
         const names = Object.fromEntries(members.map(member => [String(member.steamid), String(member.steamid)]));
         try {
@@ -3182,15 +3509,15 @@ targets = new Map([
           for (const player of players.accounts || []) {
             if (player.public_data?.steamid) names[String(player.public_data.steamid)] = player.public_data.persona_name || String(player.public_data.steamid);
           }
-        } catch (error) { notice = '游戏已读取，部分成员昵称暂时无法获取，将显示 SteamID。'; task.warn('names.fallback', notice, { error }); }
+        } catch (error) { notice = t('游戏已读取，部分成员昵称暂时无法获取，将显示 SteamID。'); task.warn('names.fallback', notice, { error }); }
         const apps = {};
         for (const app of library.apps) {
           if (Number(app.exclude_reason || 0) !== 0 || !Number.isSafeInteger(Number(app.appid))) continue;
           apps[app.appid] = { name: app.name || String(app.appid), owners: [...new Set((app.owner_steamids || []).map(String))], time: Number(app.rt_time_acquired) || 0 };
         }
         const current = readIdentity();
-        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error('扫描期间登录账号已变化，未保存结果。');
-        const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || 'Steam 家庭', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
+        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error(t('扫描期间登录账号已变化，未保存结果。'));
+        const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || '', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
         cacheStore.save(self, next);
         cache = next;
         validatedCache = undefined;
@@ -3198,12 +3525,12 @@ targets = new Map([
         resolvedIdentity = { steamid: self, token: identity.token };
         retryAfter = 0;
         task.debug('cache.save', '家庭库缓存已保存', { count: Object.keys(apps).length });
-        notice = '扫描完成，已缓存 ' + Object.keys(apps).length + ' 个家庭库游戏。';
+        notice = t('扫描完成，已缓存 {count} 个家庭库游戏。', { count: Object.keys(apps).length });
         refreshLibrary();
         updateMarks();
         updateBanner();
         task.end(notice, { games: Object.keys(apps).length, members: members.length });
-      })().catch(error => { retryAfter = Date.now() + 3600000; notice = error.message || '家庭库扫描失败，原缓存已保留。'; task.fail(error); })
+      })().catch(error => { retryAfter = Date.now() + 3600000; notice = error.message || t('家庭库扫描失败，原缓存已保留。'); task.fail(error); })
         .finally(() => { scanPromise = null; reconcileAccount(); refreshNotice(); scheduleRefresh(); });
       refreshNotice();
       return scanPromise;
@@ -3310,15 +3637,15 @@ targets = new Map([
           const current = walker.currentNode;
           if (current.textContent.trim() && !current.parentElement.closest('svg, .sse-family-count')) labels.push(current);
         }
-        labels.forEach((label, index) => { label.textContent = index === 0 ? '我的家庭库' : ''; });
-        if (!labels.length) control.insertBefore(document.createTextNode('我的家庭库'), count);
+        labels.forEach((label, index) => { label.textContent = index === 0 ? t('我的家庭库') : ''; });
+        if (!labels.length) control.insertBefore(document.createTextNode(t('我的家庭库')), count);
         const icon = control.querySelector('svg');
         if (icon) {
           icon.setAttribute('viewBox', '0 0 24 24');
           icon.removeAttribute('aria-label');
           icon.innerHTML = '<path fill="currentColor" d="M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM8 13c-4 0-7 2-7 5v3h14v-3c0-3-3-5-7-5Zm8-1c-1 0-2 .2-3 .6 2.5 1.2 4 3 4 5.4v3h6v-4c0-3-3-5-7-5Z"/>';
         }
-        control.setAttribute('aria-label', '我的家庭库');
+        control.setAttribute('aria-label', t('我的家庭库'));
         control.addEventListener('click', event => { event.preventDefault(); open(); });
       }
       // Older store headers float the wishlist container; use its parent for a stable left-hand slot.
@@ -3327,21 +3654,22 @@ targets = new Map([
       const count = validCache() ? String(Object.keys(cache.apps).length) : '0';
       const label = control.querySelector('.sse-family-count');
       if (label.textContent !== count) label.textContent = count;
-      control.title = '查看家庭库贡献统计、最近购入与扫描管理';
+      control.title = t('查看家庭库贡献统计、最近购入与扫描管理');
     }
     function mountDialog() {
       const panel = createElement('div', undefined, 'sse-family-window');
-      panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Steam 家庭库');
-      panel.append(createElement('h2', 'Steam 家庭库'));
-      const scanButton = action('现在扫描家庭库', scan);
-      panel.append(scanButton, action('清空缓存', () => {
-        if (scanPromise) { notice = '请等待扫描完成后再清空缓存。'; refreshNotice(); return; }
-        if (!window.confirm('确定清空本脚本保存的家庭库记录？')) return;
-        cacheStore.clear(accountId); cache = null; validatedCache = undefined; notice = '当前账号的家庭库缓存已清空。';
+      panel.lang = i18n.language;
+      panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', t('Steam 家庭库'));
+      panel.append(createElement('h2', t('Steam 家庭库')));
+      const scanButton = action(t('现在扫描家庭库'), scan);
+      panel.append(scanButton, action(t('清空缓存'), () => {
+        if (scanPromise) { notice = t('请等待扫描完成后再清空缓存。'); refreshNotice(); return; }
+        if (!window.confirm(t('确定清空本脚本保存的家庭库记录？'))) return;
+        cacheStore.clear(accountId); cache = null; validatedCache = undefined; notice = t('当前账号的家庭库缓存已清空。');
         retryAfter = Date.now() + 3600000; scheduleRefresh();
         refreshLibrary(); refreshNotice(); updateMarks(); updateBanner();
         log.info('cache.clear', '家庭库缓存已清空');
-      }), action('关闭', close));
+      }), action(t('关闭'), close));
       const status = createElement('div', undefined, 'sse-family-status');
       const summary = createElement('div');
       const message = createElement('div');
@@ -3349,12 +3677,12 @@ targets = new Map([
       status.append(summary, message);
       const chart = createElement('div');
       const library = createElement('div');
-      library.append(createElement('h3', '最近购入的游戏'));
-      library.append(createElement('div', '按接口记录的最早购入时间排序；绿色表示最近 30 天购入且仅一位成员拥有。', 'sse-family-status'));
-      const search = createElement('input'); search.placeholder = '搜索游戏或贡献者'; search.setAttribute('aria-label', '搜索家庭库游戏');
+      library.append(createElement('h3', t('最近购入的游戏')));
+      library.append(createElement('div', t('按接口记录的最早购入时间排序；绿色表示最近 30 天购入且仅一位成员拥有。'), 'sse-family-status'));
+      const search = createElement('input'); search.placeholder = t('搜索游戏或贡献者'); search.setAttribute('aria-label', t('搜索家庭库游戏'));
       const scroll = createElement('div', undefined, 'sse-family-scroll');
       const table = createElement('table'); const header = createElement('tr');
-      ['游戏名称', '记录的最早购入时间', '贡献者'].forEach(value => header.appendChild(createElement('th', value)));
+      ['游戏名称', '记录的最早购入时间', '贡献者'].forEach(value => header.appendChild(createElement('th', t(value))));
       const head = createElement('thead'); head.appendChild(header); table.appendChild(head);
       const body = createElement('tbody');
       search.addEventListener('input', () => filterGames(search, body));
@@ -3378,14 +3706,16 @@ targets = new Map([
       const tableTop = scroll.scrollTop;
       const tableLeft = scroll.scrollLeft;
       const cacheValid = Boolean(validCache());
-      summary.textContent = cacheValid ? cache.name + ' · ' + Object.keys(cache.apps).length + ' 个游戏 · 上次扫描：' + new Date(cache.updated).toLocaleString() : '暂无当前账号的家庭库缓存。';
+      summary.textContent = cacheValid ? t('{name} · {count} 个游戏 · 上次扫描：{date}', {
+        name: cache.name || t('Steam 家庭'), count: Object.keys(cache.apps).length, date: new Date(cache.updated).toLocaleString(i18n.locale)
+      }) : t('暂无当前账号的家庭库缓存。');
       library.hidden = !cacheValid;
       hideChartTooltip();
       const statistics = document.createDocumentFragment();
       const gameRows = document.createDocumentFragment();
       if (cacheValid) {
         log.debug('panel.statistics', '渲染家庭库统计', { games: Object.keys(cache.apps).length, members: cache.members.length });
-        statistics.append(createElement('h3', '家庭成员贡献统计'));
+        statistics.append(createElement('h3', t('家庭成员贡献统计')));
         const games = Object.values(cache.apps);
         const totalsById = new Map(cache.members.map(id => [id, 0]));
         const ownershipBands = new Map(cache.members.map(id => [id, Array(cache.members.length).fill(0)]));
@@ -3407,8 +3737,10 @@ targets = new Map([
           const counts = ownershipBands.get(id);
           counts.forEach((count, group) => {
             const segment = createElement('span'); segment.style.width = count / maximum * 100 + '%'; segment.style.background = colors[group % colors.length];
-            const category = group === 0 ? '单独贡献' : (group + 1) + ' 人共同拥有';
-            const details = ownerName(id) + '\n' + category + '：' + count + ' 个游戏\n该成员拥有总数：' + totals[index] + ' 个\n占该成员游戏的比例：' + (totals[index] ? (count / totals[index] * 100).toFixed(1) : '0') + '%';
+            const category = group === 0 ? t('单独贡献') : t('{count} 人共同拥有', { count: group + 1 });
+            const details = t('{owner}\n{category}：{count} 个游戏\n该成员拥有总数：{total} 个\n占该成员游戏的比例：{percent}%', {
+              owner: ownerName(id), category, count, total: totals[index], percent: totals[index] ? (count / totals[index] * 100).toFixed(1) : '0'
+            });
             segment.setAttribute('aria-label', details);
             if (count) segment.tabIndex = 0;
             segment.addEventListener('mouseenter', event => showChartTooltip(details, event.clientX, event.clientY));
@@ -3420,12 +3752,12 @@ targets = new Map([
           });
           row.append(createElement('span', ownerName(id)), bar, createElement('span', String(totals[index]))); statistics.appendChild(row);
         });
-        statistics.append(createElement('div', '柱条按拥有同一游戏的成员人数分段；悬停查看数量。统计包含当前账号，不代表家庭实际可用的同时游玩份数。', 'sse-family-status'));
+        statistics.append(createElement('div', t('柱条按拥有同一游戏的成员人数分段；悬停查看数量。统计包含当前账号，不代表家庭实际可用的同时游玩份数。'), 'sse-family-status'));
         Object.entries(cache.apps).sort((a, b) => b[1].time - a[1].time).forEach(([id, game]) => {
           const row = createElement('tr');
           if (game.time * 1000 >= Date.now() - 30 * DAY && game.owners.length === 1) row.className = 'sse-family-recent';
           const cell = createElement('td'); const link = createElement('a', game.name); link.href = 'https://store.steampowered.com/app/' + id; link.target = '_blank'; link.rel = 'noopener noreferrer'; cell.appendChild(link);
-          row.append(cell, createElement('td', game.time ? new Date(game.time * 1000).toLocaleDateString() : '未知'), createElement('td', game.owners.map(ownerName).join('、'))); gameRows.appendChild(row);
+          row.append(cell, createElement('td', game.time ? new Date(game.time * 1000).toLocaleDateString(i18n.locale) : t('未知')), createElement('td', game.owners.map(ownerName).join(i18n.listSeparator))); gameRows.appendChild(row);
         });
       }
       chart.replaceChildren(statistics);
@@ -3470,7 +3802,7 @@ targets = new Map([
         element.setAttribute('data-sse-family-app', id);
         marked.add(element);
         let badge = element.querySelector(':scope > .sse-family-badge');
-        if (!badge) { badge = createElement('span', '在家庭库中', 'sse-family-badge'); element.appendChild(badge); added++; }
+        if (!badge) { badge = createElement('span', t('在家庭库中'), 'sse-family-badge'); element.appendChild(badge); added++; }
         const title = gameDescription(game);
         if (badge.title !== title) badge.title = title;
       });
@@ -3483,10 +3815,10 @@ targets = new Map([
       if (onStore && detail) {
         const host = document.querySelector('.queue_and_playtime, #game_area_purchase, .game_area_purchase');
         if (host && !host.querySelector('.sse-family-banner')) {
-          const banner = createElement('div', detail.owners.includes(cache.steamid) ? '您和家庭成员拥有此游戏' : '您的 Steam 家庭库中已有此游戏', 'sse-family-banner');
+          const banner = createElement('div', detail.owners.includes(cache.steamid) ? t('您和家庭成员拥有此游戏') : t('您的 Steam 家庭库中已有此游戏'), 'sse-family-banner');
           banner.title = gameDescription(detail);
-          banner.appendChild(action('查看贡献者（' + detail.owners.length + '）', () => window.alert(gameDescription(detail))));
-          const launch = createElement('a', '马上开玩'); launch.href = 'steam://launch/' + detailId + '/Dialog'; banner.appendChild(launch);
+          banner.appendChild(action(t('查看贡献者（{count}）', { count: detail.owners.length }), () => window.alert(gameDescription(detail))));
+          const launch = createElement('a', t('马上开玩')); launch.href = 'steam://launch/' + detailId + '/Dialog'; banner.appendChild(launch);
           host.prepend(banner);
         }
       }
@@ -3524,7 +3856,7 @@ targets = new Map([
       if (element.classList?.contains?.('sse-quick-add')) return false;
       const label = [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('data-tooltip-text'), element.textContent]
         .filter(Boolean).join(' ');
-      return /加入购物车|在购物车中|已在购物车|已加入购物车|购物车中|add(?:ed)?\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
+      return /加入购物车|在购物车中|已在购物车|已加入购物车|购物车中|カートに追加|カート内|カートに入っています|カートを表示|add(?:ed)?\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
     }) || null;
   }
 
@@ -3532,7 +3864,7 @@ targets = new Map([
     if (!element) return false;
     const label = [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('data-tooltip-text'), element.textContent]
       .filter(Boolean).join(' ');
-    return /在购物车中|已在购物车|已加入购物车|购物车中|added\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
+    return /在购物车中|已在购物车|已加入购物车|购物车中|カート内|カートに入っています|カートを表示|added\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
   }
 
   function placeWishlistCartButton(row, control) {
@@ -3607,8 +3939,6 @@ targets = new Map([
     const log = diagnostics.scope('cart');
     log.info('initialize', '快速加购与购物车管理已启用');
     const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
-    const english = GM_getValue('sse_cart_language', 'ZH') === 'EN';
-    const text = (zh, en) => english ? en : zh;
     const style = document.createElement('style');
     style.textContent = `
       .sse-cart-panel{box-sizing:border-box;width:100%;max-width:100%;min-width:0;flex-shrink:0;align-self:flex-start;margin:16px 0;padding:16px;background:#1b2838;border:1px solid #34465a;border-radius:6px;color:#c6d4df}
@@ -3656,7 +3986,7 @@ targets = new Map([
             const fallback = readContext(remote);
             result = { ...result, token: result.token || fallback.token, country: result.country || fallback.country };
           }
-          if (!result.token || !result.country) throw new Error(text('无法读取账号信息，请先登录 Steam 商店并刷新页面。', 'Sign in to the Steam store and refresh this page.'));
+          if (!result.token || !result.country) throw new Error(t('无法读取账号信息，请先登录 Steam 商店并刷新页面。'));
           return result;
         })().catch(error => { contextPromise = null; log.error('session.failed', '读取账号信息失败', { error }); throw error; });
       }
@@ -3674,9 +4004,9 @@ targets = new Map([
       const { data, headers } = await fetchJson(url.href, options);
       const resultCode = headers?.get('x-eresult');
       if ((resultCode && resultCode !== '1') || (data.response?.result != null && data.response.result !== 1)) {
-        throw new Error(text('Steam 拒绝了购物车操作。', 'Steam rejected the cart operation.'));
+        throw new Error(t('Steam 拒绝了购物车操作。'));
       }
-      if (payload !== undefined && resultCode !== '1' && data.response?.result !== 1) throw invalidResponse('Steam 未确认购物车操作成功');
+      if (payload !== undefined && resultCode !== '1' && data.response?.result !== 1) throw invalidResponse(t('Steam 未确认购物车操作成功'));
       const response = validateCartResponse(data, method);
       task.end('购物车接口操作完成');
       return response;
@@ -3691,7 +4021,7 @@ targets = new Map([
         const signal = scope.signal;
         const response = JSON.parse(await requestQueue.enqueue(() => gmGet('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(payload)), { signal }), { signal }));
         const result = validateStoreItems(response)[0];
-        if (!result) throw new Error(text('无法读取商品：', 'Cannot read item: ') + key);
+        if (!result) throw new Error(t('无法读取商品：') + key);
         log.debug('item.ready', '商品购买选项已读取', { item: key });
         return result;
       } });
@@ -3723,7 +4053,7 @@ targets = new Map([
         (item.type === 'app' || (item.type === 'sub' ? Number(option.packageid) === item.id : Number(option.bundleid) === item.id)));
     }
 
-    function chooseOption(options, title = text('选择购买版本', 'Choose an edition')) {
+    function chooseOption(options, title = t('选择购买版本')) {
       if (!scope.active) return Promise.resolve(null);
       log.debug('option.open', '等待选择', { options: options.length });
       return new Promise(resolve => {
@@ -3744,7 +4074,7 @@ targets = new Map([
           overlay.remove(); releaseFocus?.(); if (dispose) scope.release(dispose); resolve(value);
         };
         for (const option of options) panel.appendChild(button((option.purchase_option_name || '') + ' · ' + (option.formatted_final_price || ''), () => close(option)));
-        panel.appendChild(button(text('取消', 'Cancel'), () => close(null)));
+        panel.appendChild(button(t('取消'), () => close(null)));
         overlay.appendChild(panel);
         overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
         dispose = scope.own(() => close(null));
@@ -3757,7 +4087,7 @@ targets = new Map([
       const result = await submitCartOptions(options, account, update);
       const confirmed = result.entries.filter(entry => entry.state === 'confirmed').length;
       log.info('add.complete', '加购处理结束', { selected: options.length, confirmed });
-      if (!update && confirmed !== options.length) throw new Error(text('Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。', 'Steam did not confirm all items. Check the cart before retrying.'));
+      if (!update && confirmed !== options.length) throw new Error(t('Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。'));
       return result;
     }
 
@@ -3821,13 +4151,13 @@ targets = new Map([
       panel.id = 'sse-cart-tools';
       panel.className = 'sse-cart-panel';
       const title = document.createElement('strong');
-      title.textContent = text('购物车工具', 'Cart tools');
+      title.textContent = t('购物车工具');
       const toolbar = document.createElement('div');
       toolbar.className = 'sse-cart-toolbar';
       const input = document.createElement('textarea');
       input.className = 'sse-cart-input';
-      input.setAttribute('aria-label', text('购物车导入导出列表', 'Cart import/export list'));
-      input.placeholder = text('一行一条，# 后为备注，输入自动保存。\n支持商店 / SteamDB 链接、AppID、app/730、sub/123、bundle/456。', 'One item per line; # starts a comment. Automatically saved.\nStore / SteamDB links, AppIDs, app/730, sub/123, bundle/456.');
+      input.setAttribute('aria-label', t('购物车导入导出列表'));
+      input.placeholder = t('一行一条，# 后为备注，输入自动保存。\n支持商店 / SteamDB 链接、AppID、app/730、sub/123、bundle/456。');
       input.value = GM_getValue('fac_cart', '');
       input.addEventListener('input', () => GM_setValue('fac_cart', input.value));
       const status = document.createElement('div');
@@ -3843,29 +4173,29 @@ targets = new Map([
         wrapper.append(control, document.createTextNode(label));
         return { wrapper, control };
       };
-      const importSale = checkbox(text('仅导入打折商品', 'Import discounted only'), 'fac_discount');
-      const exportSale = checkbox(text('仅导出打折商品', 'Export discounted only'), 'fac_discount2');
+      const importSale = checkbox(t('仅导入打折商品'), 'fac_discount');
+      const exportSale = checkbox(t('仅导出打折商品'), 'fac_discount2');
       const run = action => async () => {
         if (busy) return;
         busy = true;
         panel.querySelectorAll('button').forEach(element => { element.disabled = true; });
-        status.textContent = text('操作中……', 'Working…');
+        status.textContent = t('操作中……');
         try { await action(); }
         catch (error) { log.error('batch.failed', '批量操作失败', { error }); status.textContent = error.message || String(error); }
         finally { busy = false; panel.querySelectorAll('button').forEach(element => { element.disabled = false; }); }
       };
-      toolbar.append(button(text('导入', 'Import'), run(async () => {
+      toolbar.append(button(t('导入'), run(async () => {
         log.info('import.start', '开始导入商品列表');
         const parsed = parseItems(input.value);
-        if (!parsed.items.length) throw new Error(text('请输入有效的商品链接或 ID。', 'Enter valid item links or IDs.'));
+        if (!parsed.items.length) throw new Error(t('请输入有效的商品链接或 ID。'));
         const selected = [];
-        const results = parsed.invalid.map(value => ({ line: '# ' + value + text('：格式有误', ': invalid format') }));
+        const results = parsed.invalid.map(value => ({ line: '# ' + value + t('：格式有误') }));
         const labels = {
-          unsent: text('读取成功，选入清单；未提交', 'Read and selected; not submitted'),
-          pending: text('正在提交；尚未确认', 'Submitting; not yet confirmed'),
-          confirmed: text('服务端已确认加入', 'Server confirmed in cart'),
-          failed: text('提交失败，请核对购物车', 'Submission failed; check cart'),
-          unconfirmed: text('提交结果待确认，先核对购物车，勿直接重试', 'Result unconfirmed; check cart before retrying')
+          unsent: t('读取成功，选入清单；未提交'),
+          pending: t('正在提交；尚未确认'),
+          confirmed: t('服务端已确认加入'),
+          failed: t('提交失败，请核对购物车'),
+          unconfirmed: t('提交结果待确认，先核对购物车，勿直接重试')
         };
         const writeResults = entries => {
           const states = new Map((entries || selected.map(option => ({ key: option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid, state: 'unsent' }))).map(entry => [entry.key, entry.state]));
@@ -3873,36 +4203,36 @@ targets = new Map([
         };
         const seen = new Set();
         for (const [index, item] of parsed.items.entries()) {
-          status.textContent = text('读取商品 ', 'Reading item ') + (index + 1) + '/' + parsed.items.length;
+          status.textContent = t('读取商品 ') + (index + 1) + '/' + parsed.items.length;
           const key = item.type + '/' + item.id;
           try {
             const data = await storeItem(item);
             const options = optionsFor(item, data);
             const option = options[0];
-            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push({ line: key + ' # ' + text('读取成功，无可购买项目', 'Read; no purchase option') }); continue; }
-            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push({ line: key + ' # ' + text('读取成功，未打折，跳过', 'Read; not discounted, skipped') }); continue; }
+            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push({ line: key + ' # ' + t('读取成功，无可购买项目') }); continue; }
+            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push({ line: key + ' # ' + t('读取成功，未打折，跳过') }); continue; }
             const purchaseKey = option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid;
             if (!seen.has(purchaseKey)) { selected.push(option); seen.add(purchaseKey); }
             results.push({ key: purchaseKey, line: purchaseKey + ' # ' + key + ' → ' + (option.purchase_option_name || data.name || '') + ' ' + (option.formatted_final_price || '') +
-              (item.type === 'app' ? text('；默认采用接口第一个可购买版本', '; first returned purchase option') + ' (1/' + options.length + ')' : '') });
-          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push({ line: key + ' # ' + text('读取失败：', 'Read failed: ') + error.message }); }
+              (item.type === 'app' ? t('；默认采用接口第一个可购买版本') + ' (1/' + options.length + ')' : '') });
+          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push({ line: key + ' # ' + t('读取失败：') + error.message }); }
         }
         writeResults();
-        if (!selected.length) { log.info('import.empty', '没有符合条件的商品'); status.textContent = text('没有符合条件的商品。', 'No matching items.'); return; }
-        if (!window.confirm(text('实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 ', 'Actual editions and prices are listed in the text box. AppIDs use the first returned purchase option; cancel and use sub/ or bundle/ for another edition. Submit ') + selected.length + text(' 项？', ' items?'))) {
-          status.textContent = text('已取消提交，读取结果已保留。', 'Submission cancelled; read results retained.');
+        if (!selected.length) { log.info('import.empty', '没有符合条件的商品'); status.textContent = t('没有符合条件的商品。'); return; }
+        if (!window.confirm(t('实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 {count} 项？', { count: selected.length }))) {
+          status.textContent = t('已取消提交，读取结果已保留。');
           return;
         }
         const result = await addOptions(selected, writeResults);
         status.textContent = ['confirmed', 'failed', 'unconfirmed', 'unsent'].map(state => labels[state] + ': ' + result.entries.filter(entry => entry.state === state).length).join('\n') +
-          '\n' + text('各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。', 'Per-item results saved in the text box. Refresh to verify; writes are never retried automatically.');
+          '\n' + t('各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。');
         if (result.error) status.textContent += '\n' + result.error.message;
         log.info('import.complete', '导入处理结束', { selected: selected.length, confirmed: result.entries.filter(entry => entry.state === 'confirmed').length });
       })), importSale.wrapper);
-      toolbar.append(button(text('导出', 'Export'), run(async () => {
+      toolbar.append(button(t('导出'), run(async () => {
         log.info('export.start', '开始导出购物车');
         const { cart } = await account('GetCart');
-        if (!Array.isArray(cart?.line_items)) throw invalidResponse('购物车列表无效，无法导出。');
+        if (!Array.isArray(cart?.line_items)) throw invalidResponse(t('购物车列表无效，无法导出。'));
         const lines = [];
         for (const item of cart?.line_items || []) {
           const target = { type: item.packageid ? 'sub' : 'bundle', id: Number(item.packageid || item.bundleid) };
@@ -3914,61 +4244,60 @@ targets = new Map([
           if (exportSale.control.checked && !(Number(option?.discount_pct) > 0)) continue;
           lines.push(target.type + '/' + target.id + ' # ' + (option?.purchase_option_name || data?.name || '') + ' ' + (item.price_when_added?.formatted_amount || option?.formatted_final_price || ''));
         }
-        if (!lines.length) { log.info('export.empty', '没有符合条件的商品'); status.textContent = text('购物车为空或没有符合条件的商品。', 'Cart is empty or no items match.'); return; }
-        const output = '# ' + new Date().toLocaleString() + '\n' + lines.join('\n');
+        if (!lines.length) { log.info('export.empty', '没有符合条件的商品'); status.textContent = t('购物车为空或没有符合条件的商品。'); return; }
+        const output = '# ' + new Date().toLocaleString(i18n.locale) + '\n' + lines.join('\n');
         if (input.value.trim()) {
           const choice = await chooseOption([
-            { purchase_option_name: text('覆盖原有内容', 'Replace existing text'), formatted_final_price: '', mode: 'replace' },
-            { purchase_option_name: text('追加到末尾', 'Append to existing text'), formatted_final_price: '', mode: 'append' }
-          ], text('导出方式', 'Export mode'));
-          if (!choice) { log.debug('export.cancel', '已取消导出'); status.textContent = text('已取消。', 'Cancelled.'); return; }
+            { purchase_option_name: t('覆盖原有内容'), formatted_final_price: '', mode: 'replace' },
+            { purchase_option_name: t('追加到末尾'), formatted_final_price: '', mode: 'append' }
+          ], t('导出方式'));
+          if (!choice) { log.debug('export.cancel', '已取消导出'); status.textContent = t('已取消。'); return; }
           save(choice.mode === 'append' ? input.value.trimEnd() + '\n' + output : output);
         } else save(output);
-        status.textContent = text('导出完成。', 'Export complete.');
+        status.textContent = t('导出完成。');
         log.info('export.complete', '导出完成', { count: lines.length });
       })), exportSale.wrapper);
       const edit = gift => run(async () => {
         log.info('modify.start', '开始修改购物车用途', { gift });
         let giftInfo = null;
         if (gift) {
-          const value = window.prompt(text('输入接收人的 SteamID 或好友代码；留空暂不指定，取消则停止操作。', 'Recipient SteamID or friend code; leave blank to skip recipient, or cancel to stop.'));
-          if (value === null) { log.debug('modify.cancel', '已取消修改'); status.textContent = text('已取消。', 'Cancelled.'); return; }
+          const value = window.prompt(t('输入接收人的 SteamID 或好友代码；留空暂不指定，取消则停止操作。'));
+          if (value === null) { log.debug('modify.cancel', '已取消修改'); status.textContent = t('已取消。'); return; }
           if (value.trim()) {
-            if (!/^\d+$/.test(value.trim())) throw new Error(text('接收人 ID 无效。', 'Invalid recipient ID.'));
+            if (!/^\d+$/.test(value.trim())) throw new Error(t('接收人 ID 无效。'));
             let id = BigInt(value.trim());
             const base = 76561197960265728n;
             if (id > base) id -= base;
-            if (id <= 0n || id > 4294967295n) throw new Error(text('接收人 ID 无效。', 'Invalid recipient ID.'));
+            if (id <= 0n || id > 4294967295n) throw new Error(t('接收人 ID 无效。'));
             const nickname = document.querySelector('#account_pulldown')?.textContent.trim() || '';
             giftInfo = { accountid_giftee: id.toString(), gift_message: { gifteename: id.toString(), message: '', sentiment: '', signature: nickname }, time_scheduled_send: 0 };
           }
         }
         const { cart } = await account('GetCart');
-        if (!Array.isArray(cart?.line_items)) throw invalidResponse('购物车列表无效，未执行修改。');
+        if (!Array.isArray(cart?.line_items)) throw invalidResponse(t('购物车列表无效，未执行修改。'));
         const items = cart?.line_items || [];
         const result = await modifyCartUsage({ items, gift, giftInfo, account,
           progress: (done, total) => { status.textContent = done + '/' + total; } });
         const count = state => result.entries.filter(entry => entry.state === state).length;
-        status.textContent = text('服务端已确认 ', 'Server confirmed ') + count('confirmed') +
-          text(' 项；失败 ', '; failed ') + count('failed') + text(' 项；待确认 ', '; unconfirmed ') + count('unconfirmed') +
-          text(' 项；未提交 ', '; not submitted ') + count('unsent') + text(' 项。', ' items.') + '\n' +
-          (result.privacy === 'unchanged' ? text('已复核：原有私密购买状态未变化。', 'Verified: original private purchase choices are unchanged.') :
-            result.privacy === 'changed' ? text('警告：Steam 返回的私密状态发生变化，请在原生购物车核对。', 'Warning: Steam returned changed privacy flags. Check the native cart.') :
-              text('暂未确认私密状态，请在原生购物车核对。', 'Privacy status could not be verified. Check the native cart.'));
-        if (result.error) status.textContent += '\n' + text('操作已停止，不会取消私密标记重试：', 'Stopped; will not clear privacy to retry: ') + result.error.message;
+        status.textContent = t('服务端已确认 {confirmed} 项；失败 {failed} 项；待确认 {unconfirmed} 项；未提交 {unsent} 项。', {
+          confirmed: count('confirmed'), failed: count('failed'), unconfirmed: count('unconfirmed'), unsent: count('unsent')
+        }) + '\n' + (result.privacy === 'unchanged' ? t('已复核：原有私密购买状态未变化。') :
+            result.privacy === 'changed' ? t('警告：Steam 返回的私密状态发生变化，请在原生购物车核对。') :
+              t('暂未确认私密状态，请在原生购物车核对。'));
+        if (result.error) status.textContent += '\n' + t('操作已停止，不会取消私密标记重试：') + result.error.message;
         log.info('modify.complete', '购物车用途修改结束', { count: count('confirmed'), gift, privacy: result.privacy });
       });
-      toolbar.append(button(text('转送礼', 'Set as gift'), edit(true)), button(text('转自用', 'Set for myself'), edit(false)));
+      toolbar.append(button(t('转送礼'), edit(true)), button(t('转自用'), edit(false)));
       const bottom = document.createElement('div');
       bottom.className = 'sse-cart-toolbar';
       bottom.append(
-        button(text('复制', 'Copy'), async () => { await GM_setClipboard(input.value, 'text'); status.textContent = text('已复制。', 'Copied.'); }),
-        button(text('清除文本', 'Clear text'), () => { if (window.confirm(text('清除文本框和已保存的列表？', 'Clear the text and saved list?'))) save(''); }),
-        button(text('重新读取', 'Reload saved text'), () => { if (window.confirm(text('重新读取保存的列表？', 'Reload the saved list?'))) input.value = GM_getValue('fac_cart', ''); }),
-        button(text('购物车历史', 'Cart history'), () => { location.href = 'https://help.steampowered.com/accountdata/ShoppingCartHistory'; }),
-        button(text('刷新购物车', 'Refresh cart'), () => location.reload()),
-        button(text('清空购物车', 'Empty cart'), run(async () => {
-          if (!window.confirm(text('确定移除购物车中的所有商品？', 'Remove every item from the cart?'))) { status.textContent = text('已取消。', 'Cancelled.'); return; }
+        button(t('复制'), async () => { await GM_setClipboard(input.value, 'text'); status.textContent = t('已复制。'); }),
+        button(t('清除文本'), () => { if (window.confirm(t('清除文本框和已保存的列表？'))) save(''); }),
+        button(t('重新读取'), () => { if (window.confirm(t('重新读取保存的列表？'))) input.value = GM_getValue('fac_cart', ''); }),
+        button(t('购物车历史'), () => { location.href = 'https://help.steampowered.com/accountdata/ShoppingCartHistory'; }),
+        button(t('刷新购物车'), () => location.reload()),
+        button(t('清空购物车'), run(async () => {
+          if (!window.confirm(t('确定移除购物车中的所有商品？'))) { status.textContent = t('已取消。'); return; }
           await account('DeleteCart', {});
           log.info('clear.complete', '购物车已清空');
           location.reload();
@@ -3985,17 +4314,17 @@ targets = new Map([
       if (initialHost === location.hostname && !inCartPage() && document.querySelector(quickSelector) && !document.getElementById('sse-cart-extract')) {
         const host = document.querySelector('.wishlist_header, #search_results, .home_tabs_content, .page_content, main');
         if (host) {
-          const extract = button(text('提取当前已加载商品', 'Extract loaded items'), () => {
+          const extract = button(t('提取当前已加载商品'), () => {
             const keys = new Set();
             document.querySelectorAll(quickSelector).forEach(row => {
               const item = inferItemFromScope(row);
               if (item) keys.add((item.type === 'package' ? 'sub' : item.type) + '/' + item.id);
             });
             if (!keys.size) return;
-            if (GM_getValue('fac_cart', '').trim() && !window.confirm(text('用当前商品列表覆盖已保存的文本？', 'Replace the saved text with these items?'))) return;
+            if (GM_getValue('fac_cart', '').trim() && !window.confirm(t('用当前商品列表覆盖已保存的文本？'))) return;
             GM_setValue('fac_cart', [...keys].join('\n'));
             log.info('extract.complete', '已提取当前页面商品', { count: keys.size });
-            window.alert(text('已保存商品列表，可前往购物车批量导入。', 'List saved. Open the cart to import it.'));
+            window.alert(t('已保存商品列表，可前往购物车批量导入。'));
           });
           extract.id = 'sse-cart-extract';
           host.prepend(extract);
@@ -4012,7 +4341,7 @@ targets = new Map([
               const alreadyInCart = isInCartButton(native);
               existing.disabled = alreadyInCart;
               const label = existing.querySelector('span') || existing;
-              label.textContent = alreadyInCart ? text('✓ 已在购物车中', '✓ In cart') : text('＋ 加入购物车', '＋ Add to cart');
+              label.textContent = alreadyInCart ? t('✓ 已在购物车中') : t('＋ 加入购物车');
             }
             placeWishlistCartButton(row, existing);
           }
@@ -4026,17 +4355,17 @@ targets = new Map([
         const nativeButton = purchaseRow ? row.querySelector('a[href*="addToCart"], a[onclick*="addToCart"], button[onclick*="addToCart"], a[href*="addBundleToCart"], a[onclick*="addBundleToCart"], button[onclick*="addBundleToCart"], a.btn_addtocart, button.btn_addtocart') || findWishlistCartButton(row) : null;
         if (purchaseRow && !nativeButton) return;
         const alreadyInCart = isInCartButton(nativeButton || (wishlistRow ? findWishlistCartButton(row) : null));
-        const control = button(alreadyInCart ? text('✓ 已在购物车中', '✓ In cart') : text('＋ 加入购物车', '＋ Add to cart'), async () => {
+        const control = button(alreadyInCart ? t('✓ 已在购物车中') : t('＋ 加入购物车'), async () => {
           const currentItem = inferItemFromScope(row);
           if (!currentItem) return;
           const target = { type: currentItem.type === 'package' ? 'sub' : currentItem.type, id: Number(currentItem.id) };
           const options = optionsFor(target, await storeItem(target));
-          if (!options.length) throw new Error(text('未找到可购买版本，可能尚未发行、免费或受地区限制。', 'No purchase options: unreleased, free, or region restricted.'));
+          if (!options.length) throw new Error(t('未找到可购买版本，可能尚未发行、免费或受地区限制。'));
           const chosen = options.length === 1 ? options[0] : await chooseOption(options);
           if (!chosen) { log.debug('quick-add.cancel', '已取消加购'); return; }
           await addOptions([chosen]);
           const label = control.querySelector('span') || control;
-          label.textContent = text('✓ 已提交加购', '✓ Submitted');
+          label.textContent = t('✓ 已提交加购');
           const cartButton = document.getElementById('store_header_cart_btn');
           if (cartButton) cartButton.style.display = '';
         });
@@ -4045,7 +4374,7 @@ targets = new Map([
         if (nativeButton) {
           control.className = nativeButton.className + ' sse-quick-add sse-native-cart';
           const label = document.createElement('span');
-          label.textContent = alreadyInCart ? text('已在购物车中', 'In Cart') : text('加入购物车', 'Add to Cart');
+          label.textContent = alreadyInCart ? t('已在购物车中') : t('加入购物车');
           control.replaceChildren(label);
           // Keep purchase IDs available after replacing the native button.
           control.setAttribute(item.type === 'bundle' ? 'data-ds-bundleid' : item.type === 'sub' ? 'data-ds-packageid' : 'data-ds-appid', String(item.id));
@@ -4100,24 +4429,24 @@ targets = new Map([
     const entries = recipients.map(recipient => ({ ...recipient, state: 'unsent' }));
     let reason = '';
     for (let index = 0; index < entries.length; index++) {
-      if (signal.aborted) { reason = '已停止后续发送'; break; }
+      if (signal.aborted) { reason = t('已停止后续发送'); break; }
       const entry = entries[index];
       entry.state = 'pending'; update(entries);
       try {
         await send(entry, signal);
         entry.state = 'sent';
       } catch (error) {
-        entry.error = error.message || '请求失败';
+        entry.error = error.message || t('请求失败');
         const uncertain = ['timeout', 'network', 'aborted', 'invalid-response'].includes(error.kind) || (error.kind === 'http' && error.status >= 500);
         entry.state = uncertain ? 'unconfirmed' : 'failed';
-        if ([403, 429].includes(error.status)) reason = `Steam 返回 HTTP ${error.status}，已停止后续发送，请检查权限或等待限流解除`;
-        else if (uncertain) reason = '请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发';
+        if ([403, 429].includes(error.status)) reason = t('Steam 返回 HTTP {status}，已停止后续发送，请检查权限或等待限流解除', { status: error.status });
+        else if (uncertain) reason = t('请求结果待确认，已停止后续发送；请核对个人主页，勿直接重发');
       }
       update(entries);
       if (reason) break;
-      if (index + 1 < entries.length && !await wait(4000, signal)) { reason = '已停止后续发送'; break; }
+      if (index + 1 < entries.length && !await wait(4000, signal)) { reason = t('已停止后续发送'); break; }
     }
-    return { entries, reason: reason || '处理完成' };
+    return { entries, reason: reason || t('处理完成') };
   }
 
   function initializeFriendTools() {
@@ -4150,11 +4479,12 @@ targets = new Map([
 
     const root = createElement('section');
     root.id = ROOT_ID;
-    root.setAttribute('aria-label', '好友批量留言');
-    const title = createElement('h2', '好友批量留言');
-    const description = createElement('div', '勾选下方已加载的好友，向其个人主页发送评论。', 'sse-friend-description');
+    root.lang = i18n.language;
+    root.setAttribute('aria-label', t('好友批量留言'));
+    const title = createElement('h2', t('好友批量留言'));
+    const description = createElement('div', t('勾选下方已加载的好友，向其个人主页发送评论。'), 'sse-friend-description');
     const stats = createElement('div', undefined, 'sse-friend-stats');
-    const statItems = ['已加载好友', '在线好友', '自定义分组'];
+    const statItems = ['已加载好友', '在线好友', '自定义分组'].map(label => t(label));
     const statValues = statItems.map(label => {
       const item = createElement('div', undefined, 'sse-friend-stat');
       item.append(createElement('span', label), createElement('strong', '0'));
@@ -4162,22 +4492,22 @@ targets = new Map([
       return item.lastElementChild;
     });
     const groupSection = createElement('div', undefined, 'sse-friend-groups');
-    const groupHeading = createElement('strong', '自定义好友分组');
+    const groupHeading = createElement('strong', t('自定义好友分组'));
     const groupControls = createElement('div', undefined, 'sse-friend-actions');
     const groupName = createElement('input');
     groupName.type = 'text';
     groupName.maxLength = 40;
-    groupName.placeholder = '新分组名称';
-    groupName.setAttribute('aria-label', '新分组名称');
-    const createGroup = createElement('button', '创建分组');
+    groupName.placeholder = t('新分组名称');
+    groupName.setAttribute('aria-label', t('新分组名称'));
+    const createGroup = createElement('button', t('创建分组'));
     createGroup.type = 'button';
     const groupSelect = createElement('select');
-    groupSelect.setAttribute('aria-label', '选择分组');
-    const addToGroup = createElement('button', '将已选好友加入分组');
+    groupSelect.setAttribute('aria-label', t('选择分组'));
+    const addToGroup = createElement('button', t('将已选好友加入分组'));
     addToGroup.type = 'button';
-    const removeFromGroup = createElement('button', '从分组移除已选好友');
+    const removeFromGroup = createElement('button', t('从分组移除已选好友'));
     removeFromGroup.type = 'button';
-    const deleteGroup = createElement('button', '删除分组');
+    const deleteGroup = createElement('button', t('删除分组'));
     deleteGroup.type = 'button';
     groupControls.append(groupName, createGroup, groupSelect, addToGroup, removeFromGroup, deleteGroup);
     const groupList = createElement('div', undefined, 'sse-friend-actions');
@@ -4185,13 +4515,13 @@ targets = new Map([
     groupStatus.setAttribute('role', 'status');
     groupSection.append(groupHeading, groupControls, groupList, groupStatus);
     const message = createElement('textarea');
-    message.placeholder = '输入要发送的评论';
-    message.setAttribute('aria-label', '评论内容');
-    const selectionCount = createElement('span', '已选 0 位');
+    message.placeholder = t('输入要发送的评论');
+    message.setAttribute('aria-label', t('评论内容'));
+    const selectionCount = createElement('span', t('已选 {count} 位', { count: 0 }));
     const actions = createElement('div', undefined, 'sse-friend-actions');
-    const send = createElement('button', '发送给已选好友');
+    const send = createElement('button', t('发送给已选好友'));
     send.type = 'button';
-    const stop = createElement('button', '停止后续发送');
+    const stop = createElement('button', t('停止后续发送'));
     stop.type = 'button'; stop.disabled = true;
     let commentTask = null;
     stop.addEventListener('click', () => { commentTask?.abort(); stop.disabled = true; });
@@ -4199,17 +4529,17 @@ targets = new Map([
     const status = createElement('div');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    status.textContent = '就绪。勾选好友并填写评论后发送。';
+    status.textContent = t('就绪。勾选好友并填写评论后发送。');
     actions.append(send, stop);
     const tabs = createElement('div', undefined, 'sse-friend-tabs');
     tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', '好友工具');
+    tabs.setAttribute('aria-label', t('好友工具'));
     const commentPanel = createElement('div');
     commentPanel.append(message, actions, status);
     const statsPanel = createElement('div');
-    statsPanel.append(createElement('div', '仅统计当前页面已加载的好友。'), stats);
+    statsPanel.append(createElement('div', t('仅统计当前页面已加载的好友。')), stats);
     const panels = [commentPanel, groupSection, statsPanel];
-    const labels = ['留言', '留言设置', '数据分析'];
+    const labels = ['留言', '留言设置', '数据分析'].map(label => t(label));
     for (let index = 0; index < panels.length; index++) {
       const panel = panels[index];
       const tab = createElement('button', labels[index]);
@@ -4254,7 +4584,7 @@ targets = new Map([
     function saveGroups() { GM_setValue(GROUP_STORAGE_KEY, groups); log.debug('groups.save', '本地分组已保存', { count: Object.keys(groups).length }); }
     function renderGroups() {
       const selectedGroup = groupSelect.value;
-      groupSelect.replaceChildren(createElement('option', '选择分组'));
+      groupSelect.replaceChildren(createElement('option', t('选择分组')));
       for (const name of Object.keys(groups)) {
         const option = createElement('option', name);
         option.value = name;
@@ -4287,9 +4617,9 @@ targets = new Map([
           checkbox.addEventListener('click', event => event.stopPropagation());
           friend.appendChild(checkbox);
         }
-        checkbox.setAttribute('aria-label', `选择 ${name}`);
+        checkbox.setAttribute('aria-label', t('选择 {name}', { name }));
       }
-      description.textContent = '勾选要发送评论的好友。';
+      description.textContent = t('勾选要发送评论的好友。');
       updateSelectionCount();
       updateFriendStats();
     }
@@ -4302,7 +4632,7 @@ targets = new Map([
       log.debug('statistics.update', '好友统计已更新', { loaded: friends.length, online, groups: Object.keys(groups).length });
     }
     function updateSelectionCount() {
-      selectionCount.textContent = `已选 ${getSelectedFriends().length} 位`;
+      selectionCount.textContent = t('已选 {count} 位', { count: getSelectedFriends().length });
       log.debug('selection.update', '好友选择已更新', { selected: getSelectedFriends().length });
     }
     function isCheckboxVisible(checkbox) {
@@ -4342,22 +4672,22 @@ targets = new Map([
     }
     createGroup.addEventListener('click', () => {
       const name = groupName.value.trim();
-      if (!name) { groupStatus.textContent = '请输入分组名称。'; groupName.focus(); return; }
-      if (groups[name]) { groupStatus.textContent = '该分组已存在。'; return; }
+      if (!name) { groupStatus.textContent = t('请输入分组名称。'); groupName.focus(); return; }
+      if (groups[name]) { groupStatus.textContent = t('该分组已存在。'); return; }
       groups[name] = [];
       groupName.value = '';
       saveGroups();
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已创建分组“${name}”。`;
+      groupStatus.textContent = t('已创建分组“{name}”。', { name });
       log.info('groups.create', '已创建本地分组');
     });
     addToGroup.addEventListener('click', () => {
       const name = groupSelect.value;
       const friends = getSelectedFriends();
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!friends.length) { groupStatus.textContent = '请先勾选要加入分组的好友。'; return; }
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!friends.length) { groupStatus.textContent = t('请先勾选要加入分组的好友。'); return; }
       const members = new Set(groups[name]);
       for (const friend of friends) members.add(friend.dataset.steamid);
       groups[name] = [...members];
@@ -4365,14 +4695,14 @@ targets = new Map([
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已将 ${friends.length} 位好友加入“${name}”。`;
+      groupStatus.textContent = t('已将 {count} 位好友加入“{name}”。', { count: friends.length, name });
       log.info('groups.add', '已加入本地分组', { count: friends.length });
     });
     removeFromGroup.addEventListener('click', () => {
       const name = groupSelect.value;
       const friends = getSelectedFriends();
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!friends.length) { groupStatus.textContent = '请先勾选要移出分组的好友。'; return; }
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!friends.length) { groupStatus.textContent = t('请先勾选要移出分组的好友。'); return; }
       const selectedIds = new Set(friends.map(friend => friend.dataset.steamid));
       const before = groups[name].length;
       groups[name] = groups[name].filter(id => !selectedIds.has(id));
@@ -4380,18 +4710,18 @@ targets = new Map([
       renderGroups();
       updateFriendStats();
       groupSelect.value = name;
-      groupStatus.textContent = `已从“${name}”移除 ${before - groups[name].length} 位好友。`;
+      groupStatus.textContent = t('已从“{name}”移除 {count} 位好友。', { name, count: before - groups[name].length });
       log.info('groups.remove', '已从本地分组移除好友', { count: before - groups[name].length });
     });
     deleteGroup.addEventListener('click', () => {
       const name = groupSelect.value;
-      if (!groups[name]) { groupStatus.textContent = '请先选择一个分组。'; return; }
-      if (!window.confirm(`确定删除好友分组“${name}”？`)) return;
+      if (!groups[name]) { groupStatus.textContent = t('请先选择一个分组。'); return; }
+      if (!window.confirm(t('确定删除好友分组“{name}”？', { name }))) return;
       delete groups[name];
       saveGroups();
       renderGroups();
       updateFriendStats();
-      groupStatus.textContent = `已删除分组“${name}”。`;
+      groupStatus.textContent = t('已删除分组“{name}”。', { name });
       log.info('groups.delete', '已删除本地分组');
     });
 
@@ -4401,20 +4731,20 @@ targets = new Map([
         name: friend.querySelector('.friend_block_content')?.textContent.trim().split('\n')[0] || friend.dataset.steamid }));
       const comment = message.value.trim();
       const sessionId = getSessionId();
-      if (!friends.length) { log.debug('comments.validate', '未选择好友'); status.textContent = '请先在 Steam 好友列表中选择至少一位好友。'; return; }
-      if (!comment) { log.debug('comments.validate', '未填写评论'); status.textContent = '请输入评论内容。'; message.focus(); return; }
-      if (new TextEncoder().encode(comment).length > 1000) { log.warn('comments.validate', '评论超出字节限制'); status.textContent = '评论超过 Steam 的 1000 字节限制。'; return; }
-      if (!sessionId) { log.warn('comments.validate', '未读取到 Steam 会话'); status.textContent = '未能读取 Steam 会话，请刷新好友页面后重试。'; return; }
-      if (!window.confirm(`将向 ${friends.length} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？`)) { log.debug('comments.cancel', '用户取消批量留言'); return; }
+      if (!friends.length) { log.debug('comments.validate', '未选择好友'); status.textContent = t('请先在 Steam 好友列表中选择至少一位好友。'); return; }
+      if (!comment) { log.debug('comments.validate', '未填写评论'); status.textContent = t('请输入评论内容。'); message.focus(); return; }
+      if (new TextEncoder().encode(comment).length > 1000) { log.warn('comments.validate', '评论超出字节限制'); status.textContent = t('评论超过 Steam 的 1000 字节限制。'); return; }
+      if (!sessionId) { log.warn('comments.validate', '未读取到 Steam 会话'); status.textContent = t('未能读取 Steam 会话，请刷新好友页面后重试。'); return; }
+      if (!window.confirm(t('将向 {count} 位已选好友的个人主页发送相同评论。此操作无法撤回，继续吗？', { count: friends.length }))) { log.debug('comments.cancel', '用户取消批量留言'); return; }
 
       send.disabled = true;
       stop.disabled = false;
       const controller = commentTask = new AbortController();
       const task = log.begin('comments.send', { count: friends.length }, 'info');
-      status.textContent = `已确认，准备向 ${friends.length} 位好友发送……`;
-      const labels = { sent: '已发送', failed: '失败', unconfirmed: '待确认', unsent: '未发送', pending: '正在发送' };
+      status.textContent = t('已确认，准备向 {count} 位好友发送……', { count: friends.length });
+      const labels = { sent: t('已发送'), failed: t('失败'), unconfirmed: t('待确认'), unsent: t('未发送'), pending: t('正在发送') };
       const show = (entries, reason) => {
-        status.textContent = (reason || '处理中') + '：' + ['sent', 'failed', 'unconfirmed', 'unsent'].map(state => `${labels[state]} ${entries.filter(entry => entry.state === state).length}`).join('，') +
+        status.textContent = (reason || t('处理中')) + ': ' + ['sent', 'failed', 'unconfirmed', 'unsent'].map(state => `${labels[state]} ${entries.filter(entry => entry.state === state).length}`).join(i18n.listSeparator) +
           '\n' + entries.map(entry => `${labels[entry.state]} ${entry.name} (${entry.steamId})${entry.error ? '：' + entry.error : ''}`).join('\n');
       };
       try {
@@ -4425,14 +4755,14 @@ targets = new Map([
               method: 'POST', credentials: 'same-origin', signal,
               headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body
             });
-            if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || 'Steam 未确认留言成功');
+            if (![true, 1, '1'].includes(result?.success)) throw new Error(result?.error || t('Steam 未确认留言成功'));
           } });
         show(result.entries, result.reason);
         task.end('批量留言处理结束', { sent: result.entries.filter(entry => entry.state === 'sent').length,
           failed: result.entries.filter(entry => entry.state === 'failed').length, unconfirmed: result.entries.filter(entry => entry.state === 'unconfirmed').length });
       } catch (error) {
         task.fail(error);
-        status.textContent = `批量发送中断：${error.message || String(error)}`;
+        status.textContent = t('批量发送中断：{error}', { error: error.message || String(error) });
       } finally {
         send.disabled = false;
         stop.disabled = true;
@@ -4653,10 +4983,10 @@ targets = new Map([
 
   // ---- restrictions/index.js ----
   const RESTRICTION_LABELS = Object.freeze({
-    0: { text: '非受限', className: 'normal' },
-    1: { text: 'Steam 正在了解', className: 'learning' },
-    2: { text: '受限', className: 'restricted' },
-    3: { text: '无效', className: 'invalid' }
+    0: { text: t('非受限'), className: 'normal' },
+    1: { text: t('Steam 正在了解'), className: 'learning' },
+    2: { text: t('受限'), className: 'restricted' },
+    3: { text: t('无效'), className: 'invalid' }
   });
 
   function createRestrictionResolver(database, steam, now = () => Date.now()) {
@@ -4801,7 +5131,7 @@ targets = new Map([
       const label = RESTRICTION_LABELS[result.status];
       const badge = createElement('span', label.text, `sse-restriction-badge sse-restriction-${label.className}`);
       badge.setAttribute('data-sse-restriction-appid', String(appid));
-      badge.title = `${label.text} · ${result.source === 'steam' ? 'Steam 商店补查缓存' + (result.updatedAt ? '，更新于 ' + new Date(result.updatedAt).toLocaleString() : '') : '受限游戏数据库'} · AppID ${appid}`;
+      badge.title = `${label.text} · ${result.source === 'steam' ? t('Steam 商店补查缓存') + (result.updatedAt ? t('，更新于 {date}', { date: new Date(result.updatedAt).toLocaleString(i18n.locale) }) : '') : t('受限游戏数据库')} · AppID ${appid}`;
       const existing = title.querySelector('.sse-restriction-badge');
       if (existing) existing.remove();
       prepareRestrictionWishlistTitle(title);
@@ -4864,7 +5194,7 @@ targets = new Map([
     const hours = Math.floor((seconds % 86400) / 3600).toString().padStart(2, '0');
     const minutes = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
     const remainder = (seconds % 60).toString().padStart(2, '0');
-    return (days ? days + '天 ' : '') + hours + ':' + minutes + ':' + remainder;
+    return (days ? t('{days}天 ', { days }) : '') + hours + ':' + minutes + ':' + remainder;
   }
 
   function findWishlistSalePrice(row) {
@@ -4879,7 +5209,7 @@ targets = new Map([
     const links = [...(row.matches?.('a[href*="/app/"]') ? [row] : []), ...row.querySelectorAll('a[href*="/app/"]')];
     for (const link of links) {
       const accessiblePrice = [...link.querySelectorAll('[aria-label]')].find(element =>
-        /(?:立省|节省|save)\s*\d+\s*%/i.test(element.getAttribute('aria-label') || '')
+        /(?:(?:立省|节省|save)\s*\d+\s*%|\d+\s*%\s*(?:オフ|割引|off))/i.test(element.getAttribute('aria-label') || '')
       );
       if (accessiblePrice) return link;
       const percent = [...link.querySelectorAll('div, span')].find(element =>
@@ -5092,8 +5422,9 @@ targets = new Map([
           badge.style.left = 'auto';
         }
         const endDate = new Date(endTime);
-        const dateText = `${endDate.getFullYear()}年${endDate.getMonth() + 1}月${endDate.getDate()}日 ${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`;
-        badge.title = `折扣结束时间：${endDate.toLocaleString()}`;
+        const dateText = t('{year}年{month}月{day}日 {time}', { year: endDate.getFullYear(), month: endDate.getMonth() + 1, day: endDate.getDate(),
+          time: endDate.getHours().toString().padStart(2, '0') + ':' + endDate.getMinutes().toString().padStart(2, '0') });
+        badge.title = t('折扣结束时间：{date}', { date: endDate.toLocaleString(i18n.locale) });
         const next = { row, endTime, dateText, compact: position.compact, search: Boolean(position.anchor) };
         badges.set(badge, next);
         position.container.insertBefore(badge, position.reference || null);
@@ -5108,9 +5439,9 @@ targets = new Map([
         if (!badge.isConnected) { removeBadge(badge); continue; }
         const remaining = state.endTime - now;
         const ended = remaining <= 0;
-        const prefix = state.compact ? '' : `折扣结束：${state.dateText} · `;
-        const text = prefix + (ended ? (state.search ? `已结束 · ${state.dateText}` : '已结束')
-          : `剩余 ${formatWishlistSaleCountdown(remaining)}`);
+        const prefix = state.compact ? '' : t('折扣结束：{date} · ', { date: state.dateText });
+        const text = prefix + (ended ? t('已结束') + (state.search ? ` · ${state.dateText}` : '')
+          : t('剩余 {time}', { time: formatWishlistSaleCountdown(remaining) }));
         if (badge.textContent !== text) badge.textContent = text;
         const endingSoon = !ended && remaining <= 3600000;
         if (state.ended !== ended || state.endingSoon !== endingSoon) {
@@ -5374,14 +5705,14 @@ targets = new Map([
         `.dev_row .summary a[href*="?${type}="]`,
         `.dev_row .summary a[href*="&${type}="]`
       ];
-      return uniqueTexts(selectors.join(', ')).join('、');
+      return uniqueTexts(selectors.join(', ')).join(i18n.listSeparator);
     }
 
     return {
       name,
       publishers: companyNames('publisher'),
-      developers: companyNames('developer') || uniqueTexts('#developers_list a').join('、'),
-      franchises: uniqueTexts('#franchise_row a').join('、') || companyNames('franchise'),
+      developers: companyNames('developer') || uniqueTexts('#developers_list a').join(i18n.listSeparator),
+      franchises: uniqueTexts('#franchise_row a').join(i18n.listSeparator) || companyNames('franchise'),
       earlyAccess: Boolean(doc.querySelector('.early_access_header, .early_access_banner, #earlyAccessHeader')),
       languages: parseGameHoverLanguages(doc),
       tags: uniqueTexts('.glance_tags a.app_tag').slice(0, 5),
@@ -5414,8 +5745,8 @@ targets = new Map([
 
   /** @returns {string} */
   function formatGameHoverReviews(percent, total) {
-    if (!total) return '暂无评测（0 条）';
-    return `${percent}% 好评（${total.toLocaleString('zh-CN')} 条）`;
+    if (!total) return t('暂无评测（0 条）');
+    return t('{percent}% 好评（{total} 条）', { percent, total: total.toLocaleString(i18n.locale) });
   }
 
   /** @returns {string | null} */
@@ -5436,7 +5767,7 @@ targets = new Map([
     const count = row.querySelector('[itemprop="reviewCount"]')?.getAttribute('content') ||
       normalized.replace(/\d+\s*%/, '').match(/\d[\d,. ]*/)?.[0];
     const total = Number(count?.replace(/[^0-9]/g, ''));
-    return Number.isSafeInteger(total) && total > 0 ? `${formatGameHoverReviews(Number(percent), total)} · 商店摘要` : null;
+    return Number.isSafeInteger(total) && total > 0 ? t('{reviews} · 商店摘要', { reviews: formatGameHoverReviews(Number(percent), total) }) : null;
   }
 
   /** @returns {GameHoverDetails | null} */
@@ -5445,7 +5776,7 @@ targets = new Map([
     const app = entry?.data;
     if (!entry?.success || String(app?.steam_appid) !== id || typeof app.name !== 'string') return null;
     function names(value) {
-      return Array.isArray(value) ? value.filter(name => typeof name === 'string').join('、') : '';
+      return Array.isArray(value) ? value.filter(name => typeof name === 'string').join(i18n.listSeparator) : '';
     }
     function plainText(value) {
       return parseGameHoverHtml(typeof value === 'string' ? value : '').textContent.trim();
@@ -5524,7 +5855,7 @@ targets = new Map([
       const franchises = item.basic_info.franchises;
       if (franchises == null || Array.isArray(franchises)) {
         const names = (franchises || []).map(entry => entry?.name).filter(name => typeof name === 'string');
-        enriched.franchises = [...new Set(names.map(name => name.trim()).filter(Boolean))].join('、');
+        enriched.franchises = [...new Set(names.map(name => name.trim()).filter(Boolean))].join(i18n.listSeparator);
       }
     }
     if (enriched.tags.length < 5 && Array.isArray(item.tags) && item.tags.length) {
@@ -5589,6 +5920,7 @@ targets = new Map([
 
     const tooltip = createElement('div');
     tooltip.id = 'sse-game-hover';
+    tooltip.lang = i18n.language;
     tooltip.hidden = true;
     tooltip.setAttribute('role', 'tooltip');
     const body = createElement('div', undefined, 'sse-game-hover-body');
@@ -5646,32 +5978,32 @@ targets = new Map([
       body.replaceChildren();
       if (details?.name) body.appendChild(createElement('div', details.name, 'sse-game-hover-title'));
       if (details) {
-        appendField('发行商', details.publishers);
-        appendField('开发者', details.developers);
+        appendField(t('发行商'), details.publishers);
+        appendField(t('开发者'), details.developers);
         let series = details.franchises;
         if (!series) {
-          if (item.metadataPending) series = '正在读取…';
-          else series = details.franchises === '' ? 'Steam 未列出' : '暂不可用';
+          if (item.metadataPending) series = t('正在读取…');
+          else series = details.franchises === '' ? t('Steam 未列出') : t('暂不可用');
         }
-        appendField('系列', series);
+        appendField(t('系列'), series);
       }
       const loadingReviews = reviews === undefined || details === undefined;
-      appendField('评测', reviews || details?.reviews || (loadingReviews ? '正在读取…' : '暂不可用'));
+      appendField(t('评测'), reviews || details?.reviews || (loadingReviews ? t('正在读取…') : t('暂不可用')));
       if (details) {
-        let earlyAccess = '暂不可用';
-        if (details.earlyAccess != null) earlyAccess = details.earlyAccess ? '是' : '否';
-        appendField('抢先体验', earlyAccess);
+        let earlyAccess = t('暂不可用');
+        if (details.earlyAccess != null) earlyAccess = details.earlyAccess ? t('是') : t('否');
+        appendField(t('抢先体验'), earlyAccess);
         if (details.languages) {
-          ['界面', '完整音频', '字幕'].forEach((label, index) => appendField(label, details.languages[index].join('、')));
-        } else appendField('语言支持', details.languageSummary || '暂不可用');
+          ['界面', '完整音频', '字幕'].forEach((label, index) => appendField(t(label), details.languages[index].join(i18n.listSeparator)));
+        } else appendField(t('语言支持'), details.languageSummary || t('暂不可用'));
         if (details.tags.length) {
           const tags = createElement('div', undefined, 'sse-game-hover-tags');
           tags.append(...details.tags.map(tag => createElement('span', tag)));
-          body.append(createElement('strong', '标签'), tags);
-        } else appendField('标签', item.metadataPending ? '正在读取…' : '暂不可用');
-        appendField('简介', details.description);
+          body.append(createElement('strong', t('标签')), tags);
+        } else appendField(t('标签'), item.metadataPending ? t('正在读取…') : t('暂不可用'));
+        appendField(t('简介'), details.description);
       } else {
-        body.appendChild(createElement('div', details === undefined ? '正在读取游戏详情…' : '商店详情暂不可用。'));
+        body.appendChild(createElement('div', details === undefined ? t('正在读取游戏详情…') : t('商店详情暂不可用。')));
       }
       place();
     }
@@ -5756,8 +6088,8 @@ targets = new Map([
     const boot = log.begin('initialize', { host: location.hostname, level: diagnostics.getLevel() }, 'info');
     addStyle();
     boot.debug('styles', '基础样式已加载');
-    GM_registerMenuCommand('设置', openSettingsUI);
-    GM_registerMenuCommand('清除缓存', clearScriptCaches);
+    GM_registerMenuCommand(t('设置'), openSettingsUI);
+    GM_registerMenuCommand(t('清除缓存'), clearScriptCaches);
     boot.debug('settings', '设置菜单已注册');
     startFeatureRuntime();
     boot.end('功能启动已调度，异步任务由各模块记录结果');

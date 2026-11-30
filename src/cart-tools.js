@@ -5,7 +5,7 @@
       if (element.classList?.contains?.('sse-quick-add')) return false;
       const label = [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('data-tooltip-text'), element.textContent]
         .filter(Boolean).join(' ');
-      return /加入购物车|在购物车中|已在购物车|已加入购物车|购物车中|add(?:ed)?\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
+      return /加入购物车|在购物车中|已在购物车|已加入购物车|购物车中|カートに追加|カート内|カートに入っています|カートを表示|add(?:ed)?\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
     }) || null;
   }
 
@@ -13,7 +13,7 @@
     if (!element) return false;
     const label = [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('data-tooltip-text'), element.textContent]
       .filter(Boolean).join(' ');
-    return /在购物车中|已在购物车|已加入购物车|购物车中|added\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
+    return /在购物车中|已在购物车|已加入购物车|购物车中|カート内|カートに入っています|カートを表示|added\s+to\s+cart|in\s+cart|view\s+cart/i.test(label);
   }
 
   function placeWishlistCartButton(row, control) {
@@ -88,8 +88,6 @@
     const log = diagnostics.scope('cart');
     log.info('initialize', '快速加购与购物车管理已启用');
     const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
-    const english = GM_getValue('sse_cart_language', 'ZH') === 'EN';
-    const text = (zh, en) => english ? en : zh;
     const style = document.createElement('style');
     style.textContent = `
       .sse-cart-panel{box-sizing:border-box;width:100%;max-width:100%;min-width:0;flex-shrink:0;align-self:flex-start;margin:16px 0;padding:16px;background:#1b2838;border:1px solid #34465a;border-radius:6px;color:#c6d4df}
@@ -137,7 +135,7 @@
             const fallback = readContext(remote);
             result = { ...result, token: result.token || fallback.token, country: result.country || fallback.country };
           }
-          if (!result.token || !result.country) throw new Error(text('无法读取账号信息，请先登录 Steam 商店并刷新页面。', 'Sign in to the Steam store and refresh this page.'));
+          if (!result.token || !result.country) throw new Error(t('无法读取账号信息，请先登录 Steam 商店并刷新页面。'));
           return result;
         })().catch(error => { contextPromise = null; log.error('session.failed', '读取账号信息失败', { error }); throw error; });
       }
@@ -155,9 +153,9 @@
       const { data, headers } = await fetchJson(url.href, options);
       const resultCode = headers?.get('x-eresult');
       if ((resultCode && resultCode !== '1') || (data.response?.result != null && data.response.result !== 1)) {
-        throw new Error(text('Steam 拒绝了购物车操作。', 'Steam rejected the cart operation.'));
+        throw new Error(t('Steam 拒绝了购物车操作。'));
       }
-      if (payload !== undefined && resultCode !== '1' && data.response?.result !== 1) throw invalidResponse('Steam 未确认购物车操作成功');
+      if (payload !== undefined && resultCode !== '1' && data.response?.result !== 1) throw invalidResponse(t('Steam 未确认购物车操作成功'));
       const response = validateCartResponse(data, method);
       task.end('购物车接口操作完成');
       return response;
@@ -172,7 +170,7 @@
         const signal = scope.signal;
         const response = JSON.parse(await requestQueue.enqueue(() => gmGet('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=' + encodeURIComponent(JSON.stringify(payload)), { signal }), { signal }));
         const result = validateStoreItems(response)[0];
-        if (!result) throw new Error(text('无法读取商品：', 'Cannot read item: ') + key);
+        if (!result) throw new Error(t('无法读取商品：') + key);
         log.debug('item.ready', '商品购买选项已读取', { item: key });
         return result;
       } });
@@ -204,7 +202,7 @@
         (item.type === 'app' || (item.type === 'sub' ? Number(option.packageid) === item.id : Number(option.bundleid) === item.id)));
     }
 
-    function chooseOption(options, title = text('选择购买版本', 'Choose an edition')) {
+    function chooseOption(options, title = t('选择购买版本')) {
       if (!scope.active) return Promise.resolve(null);
       log.debug('option.open', '等待选择', { options: options.length });
       return new Promise(resolve => {
@@ -225,7 +223,7 @@
           overlay.remove(); releaseFocus?.(); if (dispose) scope.release(dispose); resolve(value);
         };
         for (const option of options) panel.appendChild(button((option.purchase_option_name || '') + ' · ' + (option.formatted_final_price || ''), () => close(option)));
-        panel.appendChild(button(text('取消', 'Cancel'), () => close(null)));
+        panel.appendChild(button(t('取消'), () => close(null)));
         overlay.appendChild(panel);
         overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
         dispose = scope.own(() => close(null));
@@ -238,7 +236,7 @@
       const result = await submitCartOptions(options, account, update);
       const confirmed = result.entries.filter(entry => entry.state === 'confirmed').length;
       log.info('add.complete', '加购处理结束', { selected: options.length, confirmed });
-      if (!update && confirmed !== options.length) throw new Error(text('Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。', 'Steam did not confirm all items. Check the cart before retrying.'));
+      if (!update && confirmed !== options.length) throw new Error(t('Steam 未确认全部项目已加入，请先在购物车核对，勿直接重试。'));
       return result;
     }
 
@@ -302,13 +300,13 @@
       panel.id = 'sse-cart-tools';
       panel.className = 'sse-cart-panel';
       const title = document.createElement('strong');
-      title.textContent = text('购物车工具', 'Cart tools');
+      title.textContent = t('购物车工具');
       const toolbar = document.createElement('div');
       toolbar.className = 'sse-cart-toolbar';
       const input = document.createElement('textarea');
       input.className = 'sse-cart-input';
-      input.setAttribute('aria-label', text('购物车导入导出列表', 'Cart import/export list'));
-      input.placeholder = text('一行一条，# 后为备注，输入自动保存。\n支持商店 / SteamDB 链接、AppID、app/730、sub/123、bundle/456。', 'One item per line; # starts a comment. Automatically saved.\nStore / SteamDB links, AppIDs, app/730, sub/123, bundle/456.');
+      input.setAttribute('aria-label', t('购物车导入导出列表'));
+      input.placeholder = t('一行一条，# 后为备注，输入自动保存。\n支持商店 / SteamDB 链接、AppID、app/730、sub/123、bundle/456。');
       input.value = GM_getValue('fac_cart', '');
       input.addEventListener('input', () => GM_setValue('fac_cart', input.value));
       const status = document.createElement('div');
@@ -324,29 +322,29 @@
         wrapper.append(control, document.createTextNode(label));
         return { wrapper, control };
       };
-      const importSale = checkbox(text('仅导入打折商品', 'Import discounted only'), 'fac_discount');
-      const exportSale = checkbox(text('仅导出打折商品', 'Export discounted only'), 'fac_discount2');
+      const importSale = checkbox(t('仅导入打折商品'), 'fac_discount');
+      const exportSale = checkbox(t('仅导出打折商品'), 'fac_discount2');
       const run = action => async () => {
         if (busy) return;
         busy = true;
         panel.querySelectorAll('button').forEach(element => { element.disabled = true; });
-        status.textContent = text('操作中……', 'Working…');
+        status.textContent = t('操作中……');
         try { await action(); }
         catch (error) { log.error('batch.failed', '批量操作失败', { error }); status.textContent = error.message || String(error); }
         finally { busy = false; panel.querySelectorAll('button').forEach(element => { element.disabled = false; }); }
       };
-      toolbar.append(button(text('导入', 'Import'), run(async () => {
+      toolbar.append(button(t('导入'), run(async () => {
         log.info('import.start', '开始导入商品列表');
         const parsed = parseItems(input.value);
-        if (!parsed.items.length) throw new Error(text('请输入有效的商品链接或 ID。', 'Enter valid item links or IDs.'));
+        if (!parsed.items.length) throw new Error(t('请输入有效的商品链接或 ID。'));
         const selected = [];
-        const results = parsed.invalid.map(value => ({ line: '# ' + value + text('：格式有误', ': invalid format') }));
+        const results = parsed.invalid.map(value => ({ line: '# ' + value + t('：格式有误') }));
         const labels = {
-          unsent: text('读取成功，选入清单；未提交', 'Read and selected; not submitted'),
-          pending: text('正在提交；尚未确认', 'Submitting; not yet confirmed'),
-          confirmed: text('服务端已确认加入', 'Server confirmed in cart'),
-          failed: text('提交失败，请核对购物车', 'Submission failed; check cart'),
-          unconfirmed: text('提交结果待确认，先核对购物车，勿直接重试', 'Result unconfirmed; check cart before retrying')
+          unsent: t('读取成功，选入清单；未提交'),
+          pending: t('正在提交；尚未确认'),
+          confirmed: t('服务端已确认加入'),
+          failed: t('提交失败，请核对购物车'),
+          unconfirmed: t('提交结果待确认，先核对购物车，勿直接重试')
         };
         const writeResults = entries => {
           const states = new Map((entries || selected.map(option => ({ key: option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid, state: 'unsent' }))).map(entry => [entry.key, entry.state]));
@@ -354,36 +352,36 @@
         };
         const seen = new Set();
         for (const [index, item] of parsed.items.entries()) {
-          status.textContent = text('读取商品 ', 'Reading item ') + (index + 1) + '/' + parsed.items.length;
+          status.textContent = t('读取商品 ') + (index + 1) + '/' + parsed.items.length;
           const key = item.type + '/' + item.id;
           try {
             const data = await storeItem(item);
             const options = optionsFor(item, data);
             const option = options[0];
-            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push({ line: key + ' # ' + text('读取成功，无可购买项目', 'Read; no purchase option') }); continue; }
-            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push({ line: key + ' # ' + text('读取成功，未打折，跳过', 'Read; not discounted, skipped') }); continue; }
+            if (!option) { log.debug('import.skip', '无可购买项目', { item: key }); results.push({ line: key + ' # ' + t('读取成功，无可购买项目') }); continue; }
+            if (importSale.control.checked && !(Number(option.discount_pct) > 0)) { log.debug('import.skip', '跳过未打折商品', { item: key }); results.push({ line: key + ' # ' + t('读取成功，未打折，跳过') }); continue; }
             const purchaseKey = option.packageid ? 'sub/' + option.packageid : 'bundle/' + option.bundleid;
             if (!seen.has(purchaseKey)) { selected.push(option); seen.add(purchaseKey); }
             results.push({ key: purchaseKey, line: purchaseKey + ' # ' + key + ' → ' + (option.purchase_option_name || data.name || '') + ' ' + (option.formatted_final_price || '') +
-              (item.type === 'app' ? text('；默认采用接口第一个可购买版本', '; first returned purchase option') + ' (1/' + options.length + ')' : '') });
-          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push({ line: key + ' # ' + text('读取失败：', 'Read failed: ') + error.message }); }
+              (item.type === 'app' ? t('；默认采用接口第一个可购买版本') + ' (1/' + options.length + ')' : '') });
+          } catch (error) { log.warn('import.item-failed', '导入项目失败', { item: key, error }); results.push({ line: key + ' # ' + t('读取失败：') + error.message }); }
         }
         writeResults();
-        if (!selected.length) { log.info('import.empty', '没有符合条件的商品'); status.textContent = text('没有符合条件的商品。', 'No matching items.'); return; }
-        if (!window.confirm(text('实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 ', 'Actual editions and prices are listed in the text box. AppIDs use the first returned purchase option; cancel and use sub/ or bundle/ for another edition. Submit ') + selected.length + text(' 项？', ' items?'))) {
-          status.textContent = text('已取消提交，读取结果已保留。', 'Submission cancelled; read results retained.');
+        if (!selected.length) { log.info('import.empty', '没有符合条件的商品'); status.textContent = t('没有符合条件的商品。'); return; }
+        if (!window.confirm(t('实际购买版本和价格已列在文本框中。AppID 默认采用接口返回的第一个可购买版本；如需其他版本，请取消并改填 sub/ 或 bundle/。确认提交 {count} 项？', { count: selected.length }))) {
+          status.textContent = t('已取消提交，读取结果已保留。');
           return;
         }
         const result = await addOptions(selected, writeResults);
         status.textContent = ['confirmed', 'failed', 'unconfirmed', 'unsent'].map(state => labels[state] + ': ' + result.entries.filter(entry => entry.state === state).length).join('\n') +
-          '\n' + text('各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。', 'Per-item results saved in the text box. Refresh to verify; writes are never retried automatically.');
+          '\n' + t('各项目结果已保存在文本框。请刷新购物车核对；工具不会自动重发写请求。');
         if (result.error) status.textContent += '\n' + result.error.message;
         log.info('import.complete', '导入处理结束', { selected: selected.length, confirmed: result.entries.filter(entry => entry.state === 'confirmed').length });
       })), importSale.wrapper);
-      toolbar.append(button(text('导出', 'Export'), run(async () => {
+      toolbar.append(button(t('导出'), run(async () => {
         log.info('export.start', '开始导出购物车');
         const { cart } = await account('GetCart');
-        if (!Array.isArray(cart?.line_items)) throw invalidResponse('购物车列表无效，无法导出。');
+        if (!Array.isArray(cart?.line_items)) throw invalidResponse(t('购物车列表无效，无法导出。'));
         const lines = [];
         for (const item of cart?.line_items || []) {
           const target = { type: item.packageid ? 'sub' : 'bundle', id: Number(item.packageid || item.bundleid) };
@@ -395,61 +393,60 @@
           if (exportSale.control.checked && !(Number(option?.discount_pct) > 0)) continue;
           lines.push(target.type + '/' + target.id + ' # ' + (option?.purchase_option_name || data?.name || '') + ' ' + (item.price_when_added?.formatted_amount || option?.formatted_final_price || ''));
         }
-        if (!lines.length) { log.info('export.empty', '没有符合条件的商品'); status.textContent = text('购物车为空或没有符合条件的商品。', 'Cart is empty or no items match.'); return; }
-        const output = '# ' + new Date().toLocaleString() + '\n' + lines.join('\n');
+        if (!lines.length) { log.info('export.empty', '没有符合条件的商品'); status.textContent = t('购物车为空或没有符合条件的商品。'); return; }
+        const output = '# ' + new Date().toLocaleString(i18n.locale) + '\n' + lines.join('\n');
         if (input.value.trim()) {
           const choice = await chooseOption([
-            { purchase_option_name: text('覆盖原有内容', 'Replace existing text'), formatted_final_price: '', mode: 'replace' },
-            { purchase_option_name: text('追加到末尾', 'Append to existing text'), formatted_final_price: '', mode: 'append' }
-          ], text('导出方式', 'Export mode'));
-          if (!choice) { log.debug('export.cancel', '已取消导出'); status.textContent = text('已取消。', 'Cancelled.'); return; }
+            { purchase_option_name: t('覆盖原有内容'), formatted_final_price: '', mode: 'replace' },
+            { purchase_option_name: t('追加到末尾'), formatted_final_price: '', mode: 'append' }
+          ], t('导出方式'));
+          if (!choice) { log.debug('export.cancel', '已取消导出'); status.textContent = t('已取消。'); return; }
           save(choice.mode === 'append' ? input.value.trimEnd() + '\n' + output : output);
         } else save(output);
-        status.textContent = text('导出完成。', 'Export complete.');
+        status.textContent = t('导出完成。');
         log.info('export.complete', '导出完成', { count: lines.length });
       })), exportSale.wrapper);
       const edit = gift => run(async () => {
         log.info('modify.start', '开始修改购物车用途', { gift });
         let giftInfo = null;
         if (gift) {
-          const value = window.prompt(text('输入接收人的 SteamID 或好友代码；留空暂不指定，取消则停止操作。', 'Recipient SteamID or friend code; leave blank to skip recipient, or cancel to stop.'));
-          if (value === null) { log.debug('modify.cancel', '已取消修改'); status.textContent = text('已取消。', 'Cancelled.'); return; }
+          const value = window.prompt(t('输入接收人的 SteamID 或好友代码；留空暂不指定，取消则停止操作。'));
+          if (value === null) { log.debug('modify.cancel', '已取消修改'); status.textContent = t('已取消。'); return; }
           if (value.trim()) {
-            if (!/^\d+$/.test(value.trim())) throw new Error(text('接收人 ID 无效。', 'Invalid recipient ID.'));
+            if (!/^\d+$/.test(value.trim())) throw new Error(t('接收人 ID 无效。'));
             let id = BigInt(value.trim());
             const base = 76561197960265728n;
             if (id > base) id -= base;
-            if (id <= 0n || id > 4294967295n) throw new Error(text('接收人 ID 无效。', 'Invalid recipient ID.'));
+            if (id <= 0n || id > 4294967295n) throw new Error(t('接收人 ID 无效。'));
             const nickname = document.querySelector('#account_pulldown')?.textContent.trim() || '';
             giftInfo = { accountid_giftee: id.toString(), gift_message: { gifteename: id.toString(), message: '', sentiment: '', signature: nickname }, time_scheduled_send: 0 };
           }
         }
         const { cart } = await account('GetCart');
-        if (!Array.isArray(cart?.line_items)) throw invalidResponse('购物车列表无效，未执行修改。');
+        if (!Array.isArray(cart?.line_items)) throw invalidResponse(t('购物车列表无效，未执行修改。'));
         const items = cart?.line_items || [];
         const result = await modifyCartUsage({ items, gift, giftInfo, account,
           progress: (done, total) => { status.textContent = done + '/' + total; } });
         const count = state => result.entries.filter(entry => entry.state === state).length;
-        status.textContent = text('服务端已确认 ', 'Server confirmed ') + count('confirmed') +
-          text(' 项；失败 ', '; failed ') + count('failed') + text(' 项；待确认 ', '; unconfirmed ') + count('unconfirmed') +
-          text(' 项；未提交 ', '; not submitted ') + count('unsent') + text(' 项。', ' items.') + '\n' +
-          (result.privacy === 'unchanged' ? text('已复核：原有私密购买状态未变化。', 'Verified: original private purchase choices are unchanged.') :
-            result.privacy === 'changed' ? text('警告：Steam 返回的私密状态发生变化，请在原生购物车核对。', 'Warning: Steam returned changed privacy flags. Check the native cart.') :
-              text('暂未确认私密状态，请在原生购物车核对。', 'Privacy status could not be verified. Check the native cart.'));
-        if (result.error) status.textContent += '\n' + text('操作已停止，不会取消私密标记重试：', 'Stopped; will not clear privacy to retry: ') + result.error.message;
+        status.textContent = t('服务端已确认 {confirmed} 项；失败 {failed} 项；待确认 {unconfirmed} 项；未提交 {unsent} 项。', {
+          confirmed: count('confirmed'), failed: count('failed'), unconfirmed: count('unconfirmed'), unsent: count('unsent')
+        }) + '\n' + (result.privacy === 'unchanged' ? t('已复核：原有私密购买状态未变化。') :
+            result.privacy === 'changed' ? t('警告：Steam 返回的私密状态发生变化，请在原生购物车核对。') :
+              t('暂未确认私密状态，请在原生购物车核对。'));
+        if (result.error) status.textContent += '\n' + t('操作已停止，不会取消私密标记重试：') + result.error.message;
         log.info('modify.complete', '购物车用途修改结束', { count: count('confirmed'), gift, privacy: result.privacy });
       });
-      toolbar.append(button(text('转送礼', 'Set as gift'), edit(true)), button(text('转自用', 'Set for myself'), edit(false)));
+      toolbar.append(button(t('转送礼'), edit(true)), button(t('转自用'), edit(false)));
       const bottom = document.createElement('div');
       bottom.className = 'sse-cart-toolbar';
       bottom.append(
-        button(text('复制', 'Copy'), async () => { await GM_setClipboard(input.value, 'text'); status.textContent = text('已复制。', 'Copied.'); }),
-        button(text('清除文本', 'Clear text'), () => { if (window.confirm(text('清除文本框和已保存的列表？', 'Clear the text and saved list?'))) save(''); }),
-        button(text('重新读取', 'Reload saved text'), () => { if (window.confirm(text('重新读取保存的列表？', 'Reload the saved list?'))) input.value = GM_getValue('fac_cart', ''); }),
-        button(text('购物车历史', 'Cart history'), () => { location.href = 'https://help.steampowered.com/accountdata/ShoppingCartHistory'; }),
-        button(text('刷新购物车', 'Refresh cart'), () => location.reload()),
-        button(text('清空购物车', 'Empty cart'), run(async () => {
-          if (!window.confirm(text('确定移除购物车中的所有商品？', 'Remove every item from the cart?'))) { status.textContent = text('已取消。', 'Cancelled.'); return; }
+        button(t('复制'), async () => { await GM_setClipboard(input.value, 'text'); status.textContent = t('已复制。'); }),
+        button(t('清除文本'), () => { if (window.confirm(t('清除文本框和已保存的列表？'))) save(''); }),
+        button(t('重新读取'), () => { if (window.confirm(t('重新读取保存的列表？'))) input.value = GM_getValue('fac_cart', ''); }),
+        button(t('购物车历史'), () => { location.href = 'https://help.steampowered.com/accountdata/ShoppingCartHistory'; }),
+        button(t('刷新购物车'), () => location.reload()),
+        button(t('清空购物车'), run(async () => {
+          if (!window.confirm(t('确定移除购物车中的所有商品？'))) { status.textContent = t('已取消。'); return; }
           await account('DeleteCart', {});
           log.info('clear.complete', '购物车已清空');
           location.reload();
@@ -466,17 +463,17 @@
       if (initialHost === location.hostname && !inCartPage() && document.querySelector(quickSelector) && !document.getElementById('sse-cart-extract')) {
         const host = document.querySelector('.wishlist_header, #search_results, .home_tabs_content, .page_content, main');
         if (host) {
-          const extract = button(text('提取当前已加载商品', 'Extract loaded items'), () => {
+          const extract = button(t('提取当前已加载商品'), () => {
             const keys = new Set();
             document.querySelectorAll(quickSelector).forEach(row => {
               const item = inferItemFromScope(row);
               if (item) keys.add((item.type === 'package' ? 'sub' : item.type) + '/' + item.id);
             });
             if (!keys.size) return;
-            if (GM_getValue('fac_cart', '').trim() && !window.confirm(text('用当前商品列表覆盖已保存的文本？', 'Replace the saved text with these items?'))) return;
+            if (GM_getValue('fac_cart', '').trim() && !window.confirm(t('用当前商品列表覆盖已保存的文本？'))) return;
             GM_setValue('fac_cart', [...keys].join('\n'));
             log.info('extract.complete', '已提取当前页面商品', { count: keys.size });
-            window.alert(text('已保存商品列表，可前往购物车批量导入。', 'List saved. Open the cart to import it.'));
+            window.alert(t('已保存商品列表，可前往购物车批量导入。'));
           });
           extract.id = 'sse-cart-extract';
           host.prepend(extract);
@@ -493,7 +490,7 @@
               const alreadyInCart = isInCartButton(native);
               existing.disabled = alreadyInCart;
               const label = existing.querySelector('span') || existing;
-              label.textContent = alreadyInCart ? text('✓ 已在购物车中', '✓ In cart') : text('＋ 加入购物车', '＋ Add to cart');
+              label.textContent = alreadyInCart ? t('✓ 已在购物车中') : t('＋ 加入购物车');
             }
             placeWishlistCartButton(row, existing);
           }
@@ -507,17 +504,17 @@
         const nativeButton = purchaseRow ? row.querySelector('a[href*="addToCart"], a[onclick*="addToCart"], button[onclick*="addToCart"], a[href*="addBundleToCart"], a[onclick*="addBundleToCart"], button[onclick*="addBundleToCart"], a.btn_addtocart, button.btn_addtocart') || findWishlistCartButton(row) : null;
         if (purchaseRow && !nativeButton) return;
         const alreadyInCart = isInCartButton(nativeButton || (wishlistRow ? findWishlistCartButton(row) : null));
-        const control = button(alreadyInCart ? text('✓ 已在购物车中', '✓ In cart') : text('＋ 加入购物车', '＋ Add to cart'), async () => {
+        const control = button(alreadyInCart ? t('✓ 已在购物车中') : t('＋ 加入购物车'), async () => {
           const currentItem = inferItemFromScope(row);
           if (!currentItem) return;
           const target = { type: currentItem.type === 'package' ? 'sub' : currentItem.type, id: Number(currentItem.id) };
           const options = optionsFor(target, await storeItem(target));
-          if (!options.length) throw new Error(text('未找到可购买版本，可能尚未发行、免费或受地区限制。', 'No purchase options: unreleased, free, or region restricted.'));
+          if (!options.length) throw new Error(t('未找到可购买版本，可能尚未发行、免费或受地区限制。'));
           const chosen = options.length === 1 ? options[0] : await chooseOption(options);
           if (!chosen) { log.debug('quick-add.cancel', '已取消加购'); return; }
           await addOptions([chosen]);
           const label = control.querySelector('span') || control;
-          label.textContent = text('✓ 已提交加购', '✓ Submitted');
+          label.textContent = t('✓ 已提交加购');
           const cartButton = document.getElementById('store_header_cart_btn');
           if (cartButton) cartButton.style.display = '';
         });
@@ -526,7 +523,7 @@
         if (nativeButton) {
           control.className = nativeButton.className + ' sse-quick-add sse-native-cart';
           const label = document.createElement('span');
-          label.textContent = alreadyInCart ? text('已在购物车中', 'In Cart') : text('加入购物车', 'Add to Cart');
+          label.textContent = alreadyInCart ? t('已在购物车中') : t('加入购物车');
           control.replaceChildren(label);
           // Keep purchase IDs available after replacing the native button.
           control.setAttribute(item.type === 'bundle' ? 'data-ds-bundleid' : item.type === 'sub' ? 'data-ds-packageid' : 'data-ds-appid', String(item.id));

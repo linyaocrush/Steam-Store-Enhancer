@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 export const sources = [
+  'i18n/messages.js',
+  'i18n/index.js',
   'config.js',
   'logging/policy.js',
   'logging/format.js',

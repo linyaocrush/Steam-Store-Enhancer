@@ -14,7 +14,7 @@
       return value?.version === 2 && value.accounts && typeof value.accounts === 'object' && !Array.isArray(value.accounts) ? value.accounts : {};
     };
     const save = (steamid, cache) => {
-      if (!isValidFamilyCache(cache, steamid)) throw invalidResponse('家庭库缓存账号或结构无效');
+      if (!isValidFamilyCache(cache, steamid)) throw invalidResponse(t('家庭库缓存账号或结构无效'));
       const accounts = Object.fromEntries(Object.entries({ ...read(), [steamid]: cache })
         .filter(([id, value]) => isValidFamilyCache(value, id)).sort((a, b) => b[1].updated - a[1].updated).slice(0, 8));
       GM_setValue(key, { version: 2, accounts });
@@ -95,14 +95,14 @@
       try { identity = readIdentity(); } catch (_) {}
       const id = /^\d{17}$/.test(identity.steamid) ? identity.steamid :
         onStore && identity.token && identity.token === resolvedIdentity?.token ? resolvedIdentity.steamid : '';
-      if (!id) notice = '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      if (!id) notice = t('无法确认当前登录账号，未显示家庭库缓存。请登录后重试。');
       if (id === accountId) return false;
       accountId = id;
       retryAfter = 0;
       try { cache = cacheStore.load(id); }
       catch (error) { cache = null; log.warn('cache.load', '无法读取当前账号的家庭库缓存', { error }); }
       validatedCache = undefined;
-      notice = id ? '' : '无法确认当前登录账号，未显示家庭库缓存。请登录后重试。';
+      notice = id ? '' : t('无法确认当前登录账号，未显示家庭库缓存。请登录后重试。');
       document.querySelectorAll('.sse-family-banner').forEach(node => node.remove());
       return true;
     }
@@ -117,8 +117,9 @@
     }
     function ownerName(id) { return cache?.names?.[String(id)] || String(id); }
     function gameDescription(game) {
-      const owners = game.owners.map(ownerName).join('、');
-      return '家庭库贡献者：' + owners + (game.time ? '\n记录的最早购入时间：' + new Date(game.time * 1000).toLocaleString() : '');
+      const owners = game.owners.map(ownerName).join(i18n.listSeparator);
+      return t('家庭库贡献者：{owners}{time}', { owners,
+        time: game.time ? t('\n记录的最早购入时间：{date}', { date: new Date(game.time * 1000).toLocaleString(i18n.locale) }) : '' });
     }
     async function api(method, token, params) {
       const task = log.begin('api.' + method);
@@ -127,7 +128,7 @@
       url.searchParams.set('access_token', token);
       Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
       const parsed = JSON.parse(await gmGet(url.href, { signal: scope.signal }));
-      if (!parsed.response || typeof parsed.response !== 'object') throw invalidResponse('Steam 返回了无效的家庭库数据。');
+      if (!parsed.response || typeof parsed.response !== 'object') throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
       task.end('家庭库接口请求完成');
       return parsed.response;
       } catch (error) { task.fail(error); throw error; }
@@ -135,36 +136,36 @@
     function refreshNotice() {
       if (!dialog) return;
       const scanning = Boolean(scanPromise);
-      const label = scanning ? '扫描中……' : '现在扫描家庭库';
+      const label = scanning ? t('扫描中……') : t('现在扫描家庭库');
       if (dialog.scanButton.textContent !== label) dialog.scanButton.textContent = label;
       const disabled = !onStore || scanning;
       if (dialog.scanButton.disabled !== disabled) dialog.scanButton.disabled = disabled;
-      const message = notice || (!onStore ? '请前往 Steam 商店扫描，本站使用已保存的缓存。' : '');
+      const message = notice || (!onStore ? t('请前往 Steam 商店扫描，本站使用已保存的缓存。') : '');
       if (dialog.notice.textContent !== message) dialog.notice.textContent = message;
     }
     function scan() {
       if (scanPromise) { log.debug('scan.join', '复用当前家庭库扫描'); return scanPromise; }
       const task = log.begin('scan', undefined, 'info');
       scanPromise = (async () => {
-        if (!onStore) throw new Error('请在已登录的 Steam 商店页面中扫描家庭库。');
+        if (!onStore) throw new Error(t('请在已登录的 Steam 商店页面中扫描家庭库。'));
         const identity = readIdentity();
-        if (!identity.token) throw new Error('无法读取登录凭据，请登录 Steam 商店后刷新页面。');
-        notice = '正在读取家庭组……'; refreshNotice();
+        if (!identity.token) throw new Error(t('无法读取登录凭据，请登录 Steam 商店后刷新页面。'));
+        notice = t('正在读取家庭组……'); refreshNotice();
         const family = await api('IFamilyGroupsService/GetFamilyGroupForUser', identity.token, { include_family_group_response: true });
-        if (!family.family_groupid || !family.family_group) throw new Error('当前账号没有可读取的 Steam 家庭组。');
+        if (!family.family_groupid || !family.family_group) throw new Error(t('当前账号没有可读取的 Steam 家庭组。'));
         const members = family.family_group.members;
-        if (!Array.isArray(members) || !members.length || members.some(member => !/^\d{17}$/.test(String(member?.steamid)))) throw invalidResponse('家庭成员列表无效，原缓存已保留。');
+        if (!Array.isArray(members) || !members.length || members.some(member => !/^\d{17}$/.test(String(member?.steamid)))) throw invalidResponse(t('家庭成员列表无效，原缓存已保留。'));
         task.debug('members', '家庭成员已读取', { count: members.length });
         // The API identifies the signed-in member even when the SSR page omits its SteamID.
         const self = identity.steamid || String(family.steamid || '');
-        if (!/^\d{17}$/.test(self)) throw new Error('无法确认当前账号 SteamID，未覆盖已保存的家庭库。');
-        if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse('家庭组账号与当前登录账号不一致，原缓存已保留。');
-        notice = '正在扫描家庭库游戏……'; refreshNotice();
+        if (!/^\d{17}$/.test(self)) throw new Error(t('无法确认当前账号 SteamID，未覆盖已保存的家庭库。'));
+        if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse(t('家庭组账号与当前登录账号不一致，原缓存已保留。'));
+        notice = t('正在扫描家庭库游戏……'); refreshNotice();
         const library = await api('IFamilyGroupsService/GetSharedLibraryApps', identity.token, {
           family_groupid: family.family_groupid, include_own: true, include_excluded: false, include_non_games: false
         });
         if (!Array.isArray(library.apps) || library.apps.some(app => !itemRef('app', app?.appid) ||
-            !Array.isArray(app.owner_steamids) || app.owner_steamids.some(id => !/^\d{17}$/.test(String(id))))) throw invalidResponse('家庭库游戏列表无效，原缓存已保留。');
+            !Array.isArray(app.owner_steamids) || app.owner_steamids.some(id => !/^\d{17}$/.test(String(id))))) throw invalidResponse(t('家庭库游戏列表无效，原缓存已保留。'));
         task.debug('library', '共享游戏列表已读取', { count: library.apps.length });
         const names = Object.fromEntries(members.map(member => [String(member.steamid), String(member.steamid)]));
         try {
@@ -173,15 +174,15 @@
           for (const player of players.accounts || []) {
             if (player.public_data?.steamid) names[String(player.public_data.steamid)] = player.public_data.persona_name || String(player.public_data.steamid);
           }
-        } catch (error) { notice = '游戏已读取，部分成员昵称暂时无法获取，将显示 SteamID。'; task.warn('names.fallback', notice, { error }); }
+        } catch (error) { notice = t('游戏已读取，部分成员昵称暂时无法获取，将显示 SteamID。'); task.warn('names.fallback', notice, { error }); }
         const apps = {};
         for (const app of library.apps) {
           if (Number(app.exclude_reason || 0) !== 0 || !Number.isSafeInteger(Number(app.appid))) continue;
           apps[app.appid] = { name: app.name || String(app.appid), owners: [...new Set((app.owner_steamids || []).map(String))], time: Number(app.rt_time_acquired) || 0 };
         }
         const current = readIdentity();
-        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error('扫描期间登录账号已变化，未保存结果。');
-        const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || 'Steam 家庭', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
+        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error(t('扫描期间登录账号已变化，未保存结果。'));
+        const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || '', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
         cacheStore.save(self, next);
         cache = next;
         validatedCache = undefined;
@@ -189,12 +190,12 @@
         resolvedIdentity = { steamid: self, token: identity.token };
         retryAfter = 0;
         task.debug('cache.save', '家庭库缓存已保存', { count: Object.keys(apps).length });
-        notice = '扫描完成，已缓存 ' + Object.keys(apps).length + ' 个家庭库游戏。';
+        notice = t('扫描完成，已缓存 {count} 个家庭库游戏。', { count: Object.keys(apps).length });
         refreshLibrary();
         updateMarks();
         updateBanner();
         task.end(notice, { games: Object.keys(apps).length, members: members.length });
-      })().catch(error => { retryAfter = Date.now() + 3600000; notice = error.message || '家庭库扫描失败，原缓存已保留。'; task.fail(error); })
+      })().catch(error => { retryAfter = Date.now() + 3600000; notice = error.message || t('家庭库扫描失败，原缓存已保留。'); task.fail(error); })
         .finally(() => { scanPromise = null; reconcileAccount(); refreshNotice(); scheduleRefresh(); });
       refreshNotice();
       return scanPromise;
@@ -301,15 +302,15 @@
           const current = walker.currentNode;
           if (current.textContent.trim() && !current.parentElement.closest('svg, .sse-family-count')) labels.push(current);
         }
-        labels.forEach((label, index) => { label.textContent = index === 0 ? '我的家庭库' : ''; });
-        if (!labels.length) control.insertBefore(document.createTextNode('我的家庭库'), count);
+        labels.forEach((label, index) => { label.textContent = index === 0 ? t('我的家庭库') : ''; });
+        if (!labels.length) control.insertBefore(document.createTextNode(t('我的家庭库')), count);
         const icon = control.querySelector('svg');
         if (icon) {
           icon.setAttribute('viewBox', '0 0 24 24');
           icon.removeAttribute('aria-label');
           icon.innerHTML = '<path fill="currentColor" d="M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM8 13c-4 0-7 2-7 5v3h14v-3c0-3-3-5-7-5Zm8-1c-1 0-2 .2-3 .6 2.5 1.2 4 3 4 5.4v3h6v-4c0-3-3-5-7-5Z"/>';
         }
-        control.setAttribute('aria-label', '我的家庭库');
+        control.setAttribute('aria-label', t('我的家庭库'));
         control.addEventListener('click', event => { event.preventDefault(); open(); });
       }
       // Older store headers float the wishlist container; use its parent for a stable left-hand slot.
@@ -318,21 +319,22 @@
       const count = validCache() ? String(Object.keys(cache.apps).length) : '0';
       const label = control.querySelector('.sse-family-count');
       if (label.textContent !== count) label.textContent = count;
-      control.title = '查看家庭库贡献统计、最近购入与扫描管理';
+      control.title = t('查看家庭库贡献统计、最近购入与扫描管理');
     }
     function mountDialog() {
       const panel = createElement('div', undefined, 'sse-family-window');
-      panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Steam 家庭库');
-      panel.append(createElement('h2', 'Steam 家庭库'));
-      const scanButton = action('现在扫描家庭库', scan);
-      panel.append(scanButton, action('清空缓存', () => {
-        if (scanPromise) { notice = '请等待扫描完成后再清空缓存。'; refreshNotice(); return; }
-        if (!window.confirm('确定清空本脚本保存的家庭库记录？')) return;
-        cacheStore.clear(accountId); cache = null; validatedCache = undefined; notice = '当前账号的家庭库缓存已清空。';
+      panel.lang = i18n.language;
+      panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', t('Steam 家庭库'));
+      panel.append(createElement('h2', t('Steam 家庭库')));
+      const scanButton = action(t('现在扫描家庭库'), scan);
+      panel.append(scanButton, action(t('清空缓存'), () => {
+        if (scanPromise) { notice = t('请等待扫描完成后再清空缓存。'); refreshNotice(); return; }
+        if (!window.confirm(t('确定清空本脚本保存的家庭库记录？'))) return;
+        cacheStore.clear(accountId); cache = null; validatedCache = undefined; notice = t('当前账号的家庭库缓存已清空。');
         retryAfter = Date.now() + 3600000; scheduleRefresh();
         refreshLibrary(); refreshNotice(); updateMarks(); updateBanner();
         log.info('cache.clear', '家庭库缓存已清空');
-      }), action('关闭', close));
+      }), action(t('关闭'), close));
       const status = createElement('div', undefined, 'sse-family-status');
       const summary = createElement('div');
       const message = createElement('div');
@@ -340,12 +342,12 @@
       status.append(summary, message);
       const chart = createElement('div');
       const library = createElement('div');
-      library.append(createElement('h3', '最近购入的游戏'));
-      library.append(createElement('div', '按接口记录的最早购入时间排序；绿色表示最近 30 天购入且仅一位成员拥有。', 'sse-family-status'));
-      const search = createElement('input'); search.placeholder = '搜索游戏或贡献者'; search.setAttribute('aria-label', '搜索家庭库游戏');
+      library.append(createElement('h3', t('最近购入的游戏')));
+      library.append(createElement('div', t('按接口记录的最早购入时间排序；绿色表示最近 30 天购入且仅一位成员拥有。'), 'sse-family-status'));
+      const search = createElement('input'); search.placeholder = t('搜索游戏或贡献者'); search.setAttribute('aria-label', t('搜索家庭库游戏'));
       const scroll = createElement('div', undefined, 'sse-family-scroll');
       const table = createElement('table'); const header = createElement('tr');
-      ['游戏名称', '记录的最早购入时间', '贡献者'].forEach(value => header.appendChild(createElement('th', value)));
+      ['游戏名称', '记录的最早购入时间', '贡献者'].forEach(value => header.appendChild(createElement('th', t(value))));
       const head = createElement('thead'); head.appendChild(header); table.appendChild(head);
       const body = createElement('tbody');
       search.addEventListener('input', () => filterGames(search, body));
@@ -369,14 +371,16 @@
       const tableTop = scroll.scrollTop;
       const tableLeft = scroll.scrollLeft;
       const cacheValid = Boolean(validCache());
-      summary.textContent = cacheValid ? cache.name + ' · ' + Object.keys(cache.apps).length + ' 个游戏 · 上次扫描：' + new Date(cache.updated).toLocaleString() : '暂无当前账号的家庭库缓存。';
+      summary.textContent = cacheValid ? t('{name} · {count} 个游戏 · 上次扫描：{date}', {
+        name: cache.name || t('Steam 家庭'), count: Object.keys(cache.apps).length, date: new Date(cache.updated).toLocaleString(i18n.locale)
+      }) : t('暂无当前账号的家庭库缓存。');
       library.hidden = !cacheValid;
       hideChartTooltip();
       const statistics = document.createDocumentFragment();
       const gameRows = document.createDocumentFragment();
       if (cacheValid) {
         log.debug('panel.statistics', '渲染家庭库统计', { games: Object.keys(cache.apps).length, members: cache.members.length });
-        statistics.append(createElement('h3', '家庭成员贡献统计'));
+        statistics.append(createElement('h3', t('家庭成员贡献统计')));
         const games = Object.values(cache.apps);
         const totalsById = new Map(cache.members.map(id => [id, 0]));
         const ownershipBands = new Map(cache.members.map(id => [id, Array(cache.members.length).fill(0)]));
@@ -398,8 +402,10 @@
           const counts = ownershipBands.get(id);
           counts.forEach((count, group) => {
             const segment = createElement('span'); segment.style.width = count / maximum * 100 + '%'; segment.style.background = colors[group % colors.length];
-            const category = group === 0 ? '单独贡献' : (group + 1) + ' 人共同拥有';
-            const details = ownerName(id) + '\n' + category + '：' + count + ' 个游戏\n该成员拥有总数：' + totals[index] + ' 个\n占该成员游戏的比例：' + (totals[index] ? (count / totals[index] * 100).toFixed(1) : '0') + '%';
+            const category = group === 0 ? t('单独贡献') : t('{count} 人共同拥有', { count: group + 1 });
+            const details = t('{owner}\n{category}：{count} 个游戏\n该成员拥有总数：{total} 个\n占该成员游戏的比例：{percent}%', {
+              owner: ownerName(id), category, count, total: totals[index], percent: totals[index] ? (count / totals[index] * 100).toFixed(1) : '0'
+            });
             segment.setAttribute('aria-label', details);
             if (count) segment.tabIndex = 0;
             segment.addEventListener('mouseenter', event => showChartTooltip(details, event.clientX, event.clientY));
@@ -411,12 +417,12 @@
           });
           row.append(createElement('span', ownerName(id)), bar, createElement('span', String(totals[index]))); statistics.appendChild(row);
         });
-        statistics.append(createElement('div', '柱条按拥有同一游戏的成员人数分段；悬停查看数量。统计包含当前账号，不代表家庭实际可用的同时游玩份数。', 'sse-family-status'));
+        statistics.append(createElement('div', t('柱条按拥有同一游戏的成员人数分段；悬停查看数量。统计包含当前账号，不代表家庭实际可用的同时游玩份数。'), 'sse-family-status'));
         Object.entries(cache.apps).sort((a, b) => b[1].time - a[1].time).forEach(([id, game]) => {
           const row = createElement('tr');
           if (game.time * 1000 >= Date.now() - 30 * DAY && game.owners.length === 1) row.className = 'sse-family-recent';
           const cell = createElement('td'); const link = createElement('a', game.name); link.href = 'https://store.steampowered.com/app/' + id; link.target = '_blank'; link.rel = 'noopener noreferrer'; cell.appendChild(link);
-          row.append(cell, createElement('td', game.time ? new Date(game.time * 1000).toLocaleDateString() : '未知'), createElement('td', game.owners.map(ownerName).join('、'))); gameRows.appendChild(row);
+          row.append(cell, createElement('td', game.time ? new Date(game.time * 1000).toLocaleDateString(i18n.locale) : t('未知')), createElement('td', game.owners.map(ownerName).join(i18n.listSeparator))); gameRows.appendChild(row);
         });
       }
       chart.replaceChildren(statistics);
@@ -461,7 +467,7 @@
         element.setAttribute('data-sse-family-app', id);
         marked.add(element);
         let badge = element.querySelector(':scope > .sse-family-badge');
-        if (!badge) { badge = createElement('span', '在家庭库中', 'sse-family-badge'); element.appendChild(badge); added++; }
+        if (!badge) { badge = createElement('span', t('在家庭库中'), 'sse-family-badge'); element.appendChild(badge); added++; }
         const title = gameDescription(game);
         if (badge.title !== title) badge.title = title;
       });
@@ -474,10 +480,10 @@
       if (onStore && detail) {
         const host = document.querySelector('.queue_and_playtime, #game_area_purchase, .game_area_purchase');
         if (host && !host.querySelector('.sse-family-banner')) {
-          const banner = createElement('div', detail.owners.includes(cache.steamid) ? '您和家庭成员拥有此游戏' : '您的 Steam 家庭库中已有此游戏', 'sse-family-banner');
+          const banner = createElement('div', detail.owners.includes(cache.steamid) ? t('您和家庭成员拥有此游戏') : t('您的 Steam 家庭库中已有此游戏'), 'sse-family-banner');
           banner.title = gameDescription(detail);
-          banner.appendChild(action('查看贡献者（' + detail.owners.length + '）', () => window.alert(gameDescription(detail))));
-          const launch = createElement('a', '马上开玩'); launch.href = 'steam://launch/' + detailId + '/Dialog'; banner.appendChild(launch);
+          banner.appendChild(action(t('查看贡献者（{count}）', { count: detail.owners.length }), () => window.alert(gameDescription(detail))));
+          const launch = createElement('a', t('马上开玩')); launch.href = 'steam://launch/' + detailId + '/Dialog'; banner.appendChild(launch);
           host.prepend(banner);
         }
       }

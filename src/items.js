@@ -64,22 +64,22 @@
     return null;
   }
 
-  function invalidResponse(message = '接口返回了无效数据') { return Object.assign(new Error(message), { kind: 'invalid-response' }); }
+  function invalidResponse(message = t('接口返回了无效数据')) { return Object.assign(new Error(message), { kind: 'invalid-response' }); }
   function validatePurchaseOption(option) {
     if (!option || typeof option !== 'object' ||
-        (!itemRef('package', option.packageid) && !itemRef('bundle', option.bundleid))) throw invalidResponse('无效购买选项');
+        (!itemRef('package', option.packageid) && !itemRef('bundle', option.bundleid))) throw invalidResponse(t('无效购买选项'));
     for (const key of ['final_price_in_cents', 'original_price_in_cents']) {
-      if (option[key] != null && (!/^\d+$/.test(String(option[key])) || !Number.isSafeInteger(Number(option[key])))) throw invalidResponse('无效商品价格');
+      if (option[key] != null && (!/^\d+$/.test(String(option[key])) || !Number.isSafeInteger(Number(option[key])))) throw invalidResponse(t('无效商品价格'));
     }
-    if (option.discount_pct != null && (!Number.isFinite(Number(option.discount_pct)) || Number(option.discount_pct) < 0 || Number(option.discount_pct) > 100)) throw invalidResponse('无效折扣');
+    if (option.discount_pct != null && (!Number.isFinite(Number(option.discount_pct)) || Number(option.discount_pct) < 0 || Number(option.discount_pct) > 100)) throw invalidResponse(t('无效折扣'));
     return option;
   }
   function validateStoreItems(data) {
     const items = data?.response?.store_items;
-    if (!Array.isArray(items)) throw invalidResponse('缺少商品列表');
+    if (!Array.isArray(items)) throw invalidResponse(t('缺少商品列表'));
     for (const item of items) {
-      if (!item || typeof item !== 'object') throw invalidResponse('无效商品');
-      if (item.purchase_options != null && !Array.isArray(item.purchase_options)) throw invalidResponse('无效购买选项列表');
+      if (!item || typeof item !== 'object') throw invalidResponse(t('无效商品'));
+      if (item.purchase_options != null && !Array.isArray(item.purchase_options)) throw invalidResponse(t('无效购买选项列表'));
       item.purchase_options?.forEach(validatePurchaseOption);
       if (item.best_purchase_option) validatePurchaseOption(item.best_purchase_option);
     }
@@ -87,15 +87,15 @@
   }
   function validateCartResponse(data, method) {
     const response = data?.response;
-    if (!response || typeof response !== 'object' || Array.isArray(response)) throw invalidResponse('缺少购物车响应');
+    if (!response || typeof response !== 'object' || Array.isArray(response)) throw invalidResponse(t('缺少购物车响应'));
     if (method === 'GetCart') {
-      if (!response.cart || !Array.isArray(response.cart.line_items)) throw invalidResponse('缺少购物车项目列表');
+      if (!response.cart || !Array.isArray(response.cart.line_items)) throw invalidResponse(t('缺少购物车项目列表'));
       for (const item of response.cart.line_items) {
         if (!item || !/^\d+$/.test(String(item.line_item_id)) ||
-            (!itemRef('package', item.packageid) && !itemRef('bundle', item.bundleid))) throw invalidResponse('无效购物车项目');
-        if (item.flags != null && (typeof item.flags !== 'object' || Array.isArray(item.flags))) throw invalidResponse('无效购物车用途标记');
+            (!itemRef('package', item.packageid) && !itemRef('bundle', item.bundleid))) throw invalidResponse(t('无效购物车项目'));
+        if (item.flags != null && (typeof item.flags !== 'object' || Array.isArray(item.flags))) throw invalidResponse(t('无效购物车用途标记'));
         for (const key of ['is_gift', 'is_private']) {
-          if (item.flags?.[key] != null && typeof item.flags[key] !== 'boolean') throw invalidResponse('无效购物车用途标记');
+          if (item.flags?.[key] != null && typeof item.flags[key] !== 'boolean') throw invalidResponse(t('无效购物车用途标记'));
         }
       }
     }

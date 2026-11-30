@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { loggingSource } from './logging.mjs';
+import { i18nSource } from './i18n.mjs';
 
 export const settle = async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); };
 
@@ -70,6 +71,6 @@ export async function harness(files = [], extra = {}) {
     }, ...extra
   });
   const sources = await Promise.all(['shared.js', 'runtime.js', 'pages.js', 'items.js', ...files].map(name => readFile(new URL('../../src/' + name, import.meta.url), 'utf8')));
-  vm.runInContext(await loggingSource() + '\n' + sources.join('\n'), context);
+  vm.runInContext(await i18nSource() + '\n' + await loggingSource() + '\n' + sources.join('\n'), context);
   return { context, time, window: context.window, document: context.document, observers };
 }

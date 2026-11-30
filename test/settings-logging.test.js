@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loggingSource } from './helpers/logging.mjs';
+import { i18nSource } from './helpers/i18n.mjs';
 
 test('settings save and reopen use the same independent level as diagnostics, including off', async () => {
   const fields = new Map();
@@ -28,7 +29,7 @@ test('settings save and reopen use the same independent level as diagnostics, in
     GM_setValue: (key, value) => stored.set(key, value),
     console: Object.fromEntries(['log', 'info', 'warn', 'error'].map(method => [method, (...args) => calls.push(args.at(-1))]))
   });
-  vm.runInContext(await loggingSource() + '\n' + await readFile(new URL('../src/settings.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(await i18nSource() + '\n' + await loggingSource() + '\n' + await readFile(new URL('../src/settings.js', import.meta.url), 'utf8'), context);
   for (const level of ['debug', 'warn', 'error', 'off', 'info']) {
     vm.runInContext('openSettingsUI()', context);
     element('#sse-log').value = level;

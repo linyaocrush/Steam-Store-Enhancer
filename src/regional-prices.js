@@ -12,7 +12,7 @@
   function formatMinorToCurrency(minor, currency) {
     const fd = getCurrencyFractionDigits(currency);
     const major = minor / Math.pow(10, fd);
-    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(major); } catch (e) { return String(major.toFixed(fd)) + ' ' + currency; }
+    try { return new Intl.NumberFormat(i18n.locale, { style: 'currency', currency }).format(major); } catch (e) { return String(major.toFixed(fd)) + ' ' + currency; }
   }
 
   function steamCentsToMinor(cents, currency) {
@@ -29,8 +29,8 @@
       const rate = quote.rate;
       const amount = minor / Math.pow(10, getCurrencyFractionDigits(source)) / rate;
       if (!(rate > 0) || !Number.isFinite(amount)) throw new Error('换算金额无效');
-      return '≈ ' + new Intl.NumberFormat(undefined, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
-        (quote.stale ? '（旧汇率 ' + new Date(quote.updatedAt).toLocaleString() + '）' : '');
+      return '≈ ' + new Intl.NumberFormat(i18n.locale, { style: 'currency', currency: target, currencyDisplay: 'code' }).format(amount) +
+        (quote.stale ? t('（旧汇率 {date}）', { date: new Date(quote.updatedAt).toLocaleString(i18n.locale) }) : '');
     } catch (error) {
       regionalLog.debug('conversion.fallback', '额外地区汇率不可用，显示原币价格', { source, target, error });
       return original;
@@ -307,7 +307,7 @@
 
   function upsertExtraInside(priceEl, region, formatted, price) {
     let span = priceEl.querySelector('.' + EXTRA_CLASS);
-    const kind = price?.completion ? '预计补齐 ' : price?.fullBundle ? '整包 ' : '';
+    const kind = price?.completion ? t('预计补齐 ') : price?.fullBundle ? t('整包 ') : '';
     const text = '(' + (getShowRegionCode() ? region.short + ' ' : '') + kind + formatted + ')';
     if (!span) {
       span = document.createElement('span');
@@ -332,7 +332,7 @@
     }
     const locked = status === 'region-locked';
     badge.className = 'sapx-region-status' + (locked ? ' sapx-region-locked' : '');
-    badge.textContent = locked ? '锁区' : status === 'request-failed' ? '价格暂时无法确认' : '未取得报价';
+    badge.textContent = locked ? t('锁区') : status === 'request-failed' ? t('价格暂时无法确认') : t('未取得报价');
     badge.setAttribute(MARK_ATTR, region.id);
     quoteStatusTimes.set(badge, Date.now() + (status === 'request-failed' ? 30000 : CACHE_TTL_MS));
   }
@@ -386,7 +386,7 @@
       price = await getPriceForItem(item, region, viewer);
       if (!priceEl.isConnected || scope?.active === false || viewer?.aborted) return;
       if (price?.ok) {
-        formatted = wantInitial ? (price.initialFormatted || price.finalFormatted) : price.finalFormatted;
+        formatted = price.free ? t('Free') : wantInitial ? (price.initialFormatted || price.finalFormatted) : price.finalFormatted;
         if (formatted && !price.free) {
           formatted = await formatRegionalDisplayPrice(wantInitial ? price.initial : price.final, price.currency, formatted);
         }
@@ -433,7 +433,7 @@
     const totalValue = Array.from(document.querySelectorAll('.i1XZFikuzME- .n9HLAjXXhvI-'))
       .find(element => element.getClientRects().length > 0) || document.querySelector('.i1XZFikuzME- .n9HLAjXXhvI-');
     const totalRow = totalValue?.closest('._1mIUrXeHG3k-') || Array.from(document.querySelectorAll('.i1XZFikuzME- > div'))
-      .find(row => /预计总额/.test(row.textContent));
+      .find(row => /预计总额|estimated total|推定合計|見積合計|小計/i.test(row.textContent));
     if (!items.length || !totalRow) {
       document.getElementById(CART_SUMMARY_ID)?.remove();
       regionalLog.debug('summary.wait', '购物车汇总等待页面节点', { items: items.length, totalRow: Boolean(totalRow) });
@@ -484,15 +484,15 @@
     }
 
     const unknownCount = unidentified + failed;
-    const title = priced && priced < items.length ? '目标地区已确认小计' : '目标地区预计付款';
+    const title = priced && priced < items.length ? t('目标地区已确认小计') : t('目标地区预计付款');
     const label = getShowRegionCode() ? title + ' (' + region.short + ')' : title;
 
     let html = '<div class="sapx-row"><div class="sapx-label">' + label + '：</div><div class="sapx-value">' + totalText + '</div></div>';
-    if (lockedCount > 0) html += '<div class="sapx-warn">目标地区有 ' + lockedCount + ' 项锁区，未计入小计</div>';
-    if (missingCount > 0) html += '<div class="sapx-warn">目标地区有 ' + missingCount + ' 项未取得报价，未计入小计</div>';
-    if (unknownCount > 0) html += '<div class="sapx-warn">有 ' + unknownCount + ' 项价格暂时无法确认，未计入小计</div>';
-    if (completionCount > 0) html += '<div class="sapx-warn">含 ' + completionCount + ' 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准</div>';
-    if (fullBundleCount > 0) html += '<div class="sapx-warn">含 ' + fullBundleCount + ' 项礼物捆绑包整包价，未按收礼人计算补齐</div>';
+    if (lockedCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项锁区，未计入小计', { count: lockedCount }) + '</div>';
+    if (missingCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项未取得报价，未计入小计', { count: missingCount }) + '</div>';
+    if (unknownCount > 0) html += '<div class="sapx-warn">' + t('有 {count} 项价格暂时无法确认，未计入小计', { count: unknownCount }) + '</div>';
+    if (completionCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准', { count: completionCount }) + '</div>';
+    if (fullBundleCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项礼物捆绑包整包价，未按收礼人计算补齐', { count: fullBundleCount }) + '</div>';
     if (box.innerHTML !== html) box.innerHTML = html;
     regionalLog.debug('summary.complete', '购物车额外地区汇总完成', {
       region: region.id,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { i18nSource } from './helpers/i18n.mjs';
 import { harness } from './helpers/runtime.mjs';
 
 test('homepage countdown mounts inside game information and loads hidden tabs only after showing them', async () => {
@@ -71,7 +72,7 @@ test('wishlist sale expiry supports Steam active discount timestamps', async () 
 });
 
 test('wishlist sale countdown formats days and zero-padded time', async () => {
-  const source = await readFile(new URL('../src/wishlist-sale.js', import.meta.url), 'utf8');
+  const source = await i18nSource() + '\n' + await readFile(new URL('../src/wishlist-sale.js', import.meta.url), 'utf8');
   const context = vm.createContext({});
   vm.runInContext(source, context);
 
