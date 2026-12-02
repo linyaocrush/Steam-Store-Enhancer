@@ -90,6 +90,29 @@
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
 
+  async function fetchBinary(url, { signal, timeout = 20000, ...options } = {}) {
+    const address = new URL(url, location.href);
+    const task = diagnostics.scope('network').begin('fetch-binary', { method: options.method || 'GET', endpoint: address.origin + address.pathname });
+    const controller = new AbortController();
+    let timedOut = false;
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; abort(); }, timeout);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (!response.ok) throw requestError('http', 'HTTP ' + response.status, response.status);
+      const data = await response.arrayBuffer();
+      task.end('请求完成', { status: response.status });
+      return { data, headers: response.headers, status: response.status };
+    } catch (cause) {
+      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? t('请求超时') : t('请求已取消'))
+        : cause.kind ? cause : requestError('network', t('网络请求失败'));
+      task.fail(error);
+      throw error;
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+  }
+
   class RequestQueue {
     constructor(concurrency = 4) { this.concurrency = concurrency; this.running = 0; this.queue = []; }
     enqueue(task, { signal } = {}) {

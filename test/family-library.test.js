@@ -147,6 +147,98 @@ test('family scan updates progress in place and reapplies the current filter to 
   assert.equal(document.activeElement, document.body);
 });
 
+test('family scan reads a Web API token from Steam when page config omits it', async () => {
+  const steamid = '76561198000000000';
+  const requests = [], writes = [];
+  const { context, document, window } = await harness(['family-library.js'], {
+    GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback,
+    GM_setValue: (key, value) => writes.push({ key, value }),
+    gmGet: url => {
+      if (new URL(url).pathname === '/pointssummary/ajaxgetasyncconfig') {
+        return Promise.resolve(JSON.stringify({ success: 1, data: { webapi_token: 'fallback-token' } }));
+      }
+      return new Promise(resolve => requests.push({
+        path: new URL(url).pathname,
+        resolve: response => resolve(JSON.stringify({ response }))
+      }));
+    }
+  });
+  context.session = () => ({ steamid });
+  vm.runInContext('readStoreSession = session', context);
+  setupDocument(document, window);
+
+  const feature = context.initializeFamilyLibrary();
+  feature.open();
+  const panel = find(document.documentElement, node => node.className === 'sse-family-window');
+  const scanButton = find(panel, node => node.textContent === '现在扫描家庭库');
+  const scanning = scanButton.emit('click');
+  await settle();
+  assert.equal(requests[0].path, '/IFamilyGroupsService/GetFamilyGroupForUser/v1/');
+  requests[0].resolve({ family_groupid: '25', family_group: { members: [{ steamid }] } });
+  await settle();
+  requests[1].resolve({ apps: [] });
+  await settle();
+  requests[2].resolve({ accounts: [] });
+  await scanning;
+
+  assert.equal(writes.filter(write => write.key === 'sse_family_cache_v2').length, 1);
+  assert.match(panel.textContent, /扫描完成，已缓存 0 个家庭库游戏/);
+  feature.dispose();
+});
+
+test('family scan uses Steam’s same-origin protobuf API when the page omits a Web API token', async () => {
+  const steamid = '76561198000000000';
+  const varint = value => {
+    const bytes = [];
+    let current = BigInt(value);
+    while (current > 127n) { bytes.push(Number(current & 127n) | 128); current >>= 7n; }
+    bytes.push(Number(current));
+    return bytes;
+  };
+  const fixed64 = value => {
+    const bytes = [];
+    let current = BigInt(value);
+    for (let index = 0; index < 8; index++) { bytes.push(Number(current & 255n)); current >>= 8n; }
+    return bytes;
+  };
+  const bytes = value => [...new TextEncoder().encode(value)];
+  const message = (field, wire, value) => [field * 8 + wire, ...(wire === 0 ? varint(value) : wire === 1 ? fixed64(value) : [...varint(value.length), ...value])];
+  const member = message(1, 1, steamid);
+  const group = [...message(1, 2, bytes('Family')), ...message(2, 2, member)];
+  const family = [...message(1, 0, 25), ...message(8, 2, group)];
+  const app = [...message(1, 0, 10), ...message(2, 1, steamid), ...message(6, 2, bytes('Alpha')), ...message(11, 0, 123)];
+  const library = message(1, 2, app);
+  const requests = [];
+  const writes = [];
+  const response = data => ({ data: Uint8Array.from(data).buffer, headers: { get: name => name === 'x-eresult' ? '1' : null } });
+  const { context, document, window } = await harness(['family-library.js'], {
+    TextDecoder,
+    GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback,
+    GM_setValue: (key, value) => writes.push({ key, value }),
+    fetchBinary: async url => {
+      const path = new URL(url).pathname;
+      requests.push(path);
+      if (path.endsWith('/GetFamilyGroupForUser/')) return response(family);
+      if (path.endsWith('/GetSharedLibraryApps/')) return response(library);
+      throw new Error('unexpected browser API request');
+    }
+  });
+  context.session = () => ({ steamid });
+  vm.runInContext('readStoreSession = session', context);
+  setupDocument(document, window);
+
+  const feature = context.initializeFamilyLibrary();
+  feature.open();
+  const panel = find(document.documentElement, node => node.className === 'sse-family-window');
+  const scanButton = find(panel, node => node.textContent === '现在扫描家庭库');
+  await scanButton.emit('click');
+
+  assert.deepEqual(requests, ['/um/FamilyGroups/GetFamilyGroupForUser/', '/um/FamilyGroups/GetSharedLibraryApps/']);
+  assert.equal(writes.filter(write => write.key === 'sse_family_cache_v2').length, 1);
+  assert.match(panel.textContent, /扫描完成，已缓存 1 个家庭库游戏/);
+  feature.dispose();
+});
+
 test('family dialog traps keyboard focus, restores the opener and cleans up on close', async () => {
   const { context, document, window } = await harness(['family-library.js'], {
     GM_getValue: (key, fallback) => key === 'sse_family_auto' ? false : fallback

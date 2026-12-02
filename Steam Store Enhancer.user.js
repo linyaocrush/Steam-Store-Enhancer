@@ -5,7 +5,7 @@
 // @homepageURL  https://github.com/linyaocrush/Steam-Store-Enhancer
 // @downloadURL  https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
-// @version      1.17.0
+// @version      1.17.2
 // @description  Steam 额外地区价格、汇率转换、悬停游戏详情、快速加购、愿望单及商店列表折扣倒计时、购物车批量管理与家庭库游戏标记。
 // @description:en  Regional prices, currency conversion, game details on hover, quick add, sale countdowns, cart tools and Steam family library markers. Chinese, English and Japanese UI.
 // @description:ja  地域別価格、通貨換算、ホバー時のゲーム詳細、カートへのクイック追加、セールの残り時間、カート管理、ファミリーライブラリの所有表示。中国語・英語・日本語に対応。
@@ -152,6 +152,7 @@
     ['请前往 Steam 商店扫描，本站使用已保存的缓存。', 'Scan from the Steam store. This site uses the saved cache.', 'スキャンは Steam ストアで行ってください。このサイトでは保存済みキャッシュを使用します。'],
     ['请在已登录的 Steam 商店页面中扫描家庭库。', 'Sign in to the Steam store to scan your family library.', 'Steam ストアにログインしてからファミリーライブラリをスキャンしてください。'],
     ['无法读取登录凭据，请登录 Steam 商店后刷新页面。', 'Could not read credentials. Sign in to the Steam store and reload.', '認証情報を取得できません。Steam ストアにログインして再読み込みしてください。'],
+    ['Steam 返回了无效的登录凭据数据。', 'Steam returned invalid login credential data.', 'Steam から無効なログイン情報が返されました。'],
     ['正在读取家庭组……', 'Loading Steam family…', 'Steam ファミリーを読み込み中…'],
     ['当前账号没有可读取的 Steam 家庭组。', 'No accessible Steam family was found for this account.', 'このアカウントで読み込める Steam ファミリーがありません。'],
     ['无法确认当前账号 SteamID，未覆盖已保存的家庭库。', 'Could not verify the account SteamID. The saved family library was preserved.', 'アカウントの SteamID を確認できません。保存済みライブラリは保持されています。'],
@@ -325,6 +326,7 @@
     ['购物车列表无效，无法导出。', 'Invalid cart list; export cancelled.', 'カート一覧が無効なため、エクスポートできません。'],
     ['购物车列表无效，未执行修改。', 'Invalid cart list; no changes made.', 'カート一覧が無効なため、変更していません。'],
     ['Steam 返回了无效的家庭库数据。', 'Steam returned invalid family library data.', 'Steam が無効なファミリーライブラリのデータを返しました。'],
+    ['Steam 家庭库接口返回了错误。', 'Steam family library returned an error.', 'Steam ファミリーライブラリのインターフェースがエラーを返しました。'],
     ['家庭库缓存账号或结构无效', 'Invalid family cache account or structure', 'ファミリーキャッシュのアカウントまたは構造が無効です'],
     ['家庭成员列表无效，原缓存已保留。', 'Invalid family member list. Existing cache preserved.', 'ファミリーメンバー一覧が無効です。既存のキャッシュは保持されています。'],
     ['家庭组账号与当前登录账号不一致，原缓存已保留。', 'The family account does not match the signed-in account. Existing cache preserved.', 'ファミリーのアカウントとログイン中のアカウントが一致しません。既存のキャッシュは保持されています。'],
@@ -1262,6 +1264,29 @@
       try { data = await response.json(); } catch (_) { throw requestError('invalid-response', t('接口返回了无效 JSON')); }
       task.end('请求完成', { status: response.status });
       return { data, headers: response.headers };
+    } catch (cause) {
+      const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? t('请求超时') : t('请求已取消'))
+        : cause.kind ? cause : requestError('network', t('网络请求失败'));
+      task.fail(error);
+      throw error;
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+  }
+
+  async function fetchBinary(url, { signal, timeout = 20000, ...options } = {}) {
+    const address = new URL(url, location.href);
+    const task = diagnostics.scope('network').begin('fetch-binary', { method: options.method || 'GET', endpoint: address.origin + address.pathname });
+    const controller = new AbortController();
+    let timedOut = false;
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; abort(); }, timeout);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (!response.ok) throw requestError('http', 'HTTP ' + response.status, response.status);
+      const data = await response.arrayBuffer();
+      task.end('请求完成', { status: response.status });
+      return { data, headers: response.headers, status: response.status };
     } catch (cause) {
       const error = controller.signal.aborted ? requestError(timedOut ? 'timeout' : 'aborted', timedOut ? t('请求超时') : t('请求已取消'))
         : cause.kind ? cause : requestError('network', t('网络请求失败'));
@@ -3423,7 +3448,154 @@ targets = new Map([
 
     function readIdentity() {
       const session = readStoreSession(document, page);
-      return { steamid: session.steamid, token: session.token };
+      return { steamid: session.steamid, token: session.token, language: session.language };
+    }
+    async function fetchWebApiToken() {
+      const raw = await gmGet('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { signal: scope.signal });
+      let result;
+      try { result = JSON.parse(raw); }
+      catch (_) { throw invalidResponse(t('Steam 返回了无效的登录凭据数据。')); }
+      const token = result?.data?.webapi_token;
+      if (Number(result?.success) !== 1 || typeof token !== 'string' || !token) {
+        throw new Error(t('无法读取登录凭据，请登录 Steam 商店后刷新页面。'));
+      }
+      return token;
+    }
+    const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    function encodeBase64(bytes) {
+      let result = '';
+      for (let index = 0; index < bytes.length; index += 3) {
+        const first = bytes[index];
+        const second = index + 1 < bytes.length ? bytes[index + 1] : 0;
+        const third = index + 2 < bytes.length ? bytes[index + 2] : 0;
+        result += base64Chars[first >> 2] + base64Chars[((first & 3) << 4) | (second >> 4)] +
+          (index + 1 < bytes.length ? base64Chars[((second & 15) << 2) | (third >> 6)] : '=') +
+          (index + 2 < bytes.length ? base64Chars[third & 63] : '=');
+      }
+      return result;
+    }
+    function appendRawVarint(target, value) {
+      let current = BigInt(value);
+      while (current > 127n) { target.push(Number(current & 127n) | 128); current >>= 7n; }
+      target.push(Number(current));
+    }
+    function appendVarint(target, field, value) { target.push(field * 8); appendRawVarint(target, value); }
+    function appendBool(target, field, value) { if (value) appendVarint(target, field, 1); }
+    function appendFixed64(target, field, value) {
+      target.push(field * 8 + 1);
+      let current = BigInt(value);
+      for (let index = 0; index < 8; index++) { target.push(Number(current & 255n)); current >>= 8n; }
+    }
+    function appendString(target, field, value) {
+      const bytes = new TextEncoder().encode(String(value));
+      target.push(field * 8 + 2);
+      appendRawVarint(target, bytes.length); target.push(...bytes);
+    }
+    function decodeProtobuf(data) {
+      const bytes = new Uint8Array(data);
+      let offset = 0;
+      const readVarint = () => {
+        let value = 0n, shift = 0n;
+        for (;;) {
+          if (offset >= bytes.length || shift > 63n) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+          const current = bytes[offset++]; value |= BigInt(current & 127) << shift;
+          if (!(current & 128)) return value;
+          shift += 7n;
+        }
+      };
+      const readFixed64 = () => {
+        if (offset + 8 > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+        let value = 0n;
+        for (let index = 0; index < 8; index++) value |= BigInt(bytes[offset++]) << BigInt(index * 8);
+        return value;
+      };
+      const readBytes = () => {
+        const length = Number(readVarint());
+        if (!Number.isSafeInteger(length) || length < 0 || offset + length > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+        const value = bytes.slice(offset, offset + length); offset += length; return value;
+      };
+      const fields = [];
+      while (offset < bytes.length) {
+        const tag = Number(readVarint());
+        const field = tag >>> 3, wire = tag & 7;
+        if (!field) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+        if (wire === 0) fields.push({ field, wire, value: readVarint() });
+        else if (wire === 1) fields.push({ field, wire, value: readFixed64() });
+        else if (wire === 2) fields.push({ field, wire, value: readBytes() });
+        else if (wire === 5) {
+          if (offset + 4 > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+          fields.push({ field, wire, value: bytes.slice(offset, offset + 4) }); offset += 4;
+        } else throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
+      }
+      return fields;
+    }
+    function protoString(value) { return new TextDecoder().decode(value); }
+    function protoNumber(value) { return Number(value); }
+    function parseMember(data) {
+      const member = {};
+      for (const entry of decodeProtobuf(data)) if (entry.wire === 1 && entry.field === 1) member.steamid = entry.value.toString();
+      return member;
+    }
+    function parseFamilyGroup(data) {
+      const group = { members: [] };
+      for (const entry of decodeProtobuf(data)) {
+        if (entry.wire === 2 && entry.field === 1) group.name = protoString(entry.value);
+        else if (entry.wire === 2 && entry.field === 2) group.members.push(parseMember(entry.value));
+      }
+      return group;
+    }
+    function parseFamilyResponse(data) {
+      const response = {};
+      for (const entry of decodeProtobuf(data)) {
+        if (entry.field === 1 && entry.wire === 0) response.family_groupid = entry.value.toString();
+        else if (entry.field === 2 && entry.wire === 0) response.is_not_member_of_any_group = Boolean(entry.value);
+        else if (entry.field === 8 && entry.wire === 2) response.family_group = parseFamilyGroup(entry.value);
+      }
+      return response;
+    }
+    function parseSharedApp(data) {
+      const app = { owner_steamids: [] };
+      for (const entry of decodeProtobuf(data)) {
+        if (entry.field === 1 && entry.wire === 0) app.appid = protoNumber(entry.value);
+        else if (entry.field === 2 && entry.wire === 1) app.owner_steamids.push(entry.value.toString());
+        else if (entry.field === 6 && entry.wire === 2) app.name = protoString(entry.value);
+        else if (entry.field === 10 && entry.wire === 0) app.exclude_reason = protoNumber(entry.value);
+        else if (entry.field === 11 && entry.wire === 0) app.rt_time_acquired = protoNumber(entry.value);
+      }
+      return app;
+    }
+    function parseLibraryResponse(data) {
+      const response = { apps: [] };
+      for (const entry of decodeProtobuf(data)) if (entry.field === 1 && entry.wire === 2) response.apps.push(parseSharedApp(entry.value));
+      return response;
+    }
+    function encodeBrowserRequest(method, params) {
+      const bytes = [];
+      if (method === 'GetFamilyGroupForUser') {
+        if (params.steamid) appendVarint(bytes, 1, params.steamid);
+        appendBool(bytes, 2, params.include_family_group_response);
+      } else if (method === 'GetSharedLibraryApps') {
+        appendFixed64(bytes, 1, params.family_groupid);
+        appendBool(bytes, 2, params.include_own);
+        appendBool(bytes, 3, params.include_excluded);
+        if (params.language) appendString(bytes, 5, params.language);
+        if (params.max_apps) appendVarint(bytes, 6, params.max_apps);
+        appendBool(bytes, 7, params.include_non_games);
+        if (params.steamid) appendFixed64(bytes, 8, params.steamid);
+      } else throw new Error('Unsupported Steam browser API method');
+      return new Uint8Array(bytes);
+    }
+    async function browserApi(method, params) {
+      const request = encodeBrowserRequest(method, params);
+      const url = new URL('/um/FamilyGroups/' + method + '/', location.href);
+      url.searchParams.set('input_protobuf_encoded', encodeBase64(request));
+      const { data, headers } = await fetchBinary(url.href, { signal: scope.signal, credentials: 'same-origin', headers: { Accept: 'application/octet-stream' } });
+      const result = method === 'GetFamilyGroupForUser' ? parseFamilyResponse(data) : parseLibraryResponse(data);
+      if (headers?.get('x-eresult') && Number(headers.get('x-eresult')) !== 1) throw new Error(t('Steam 家庭库接口返回了错误。'));
+      return result;
+    }
+    async function callApi(method, token, params) {
+      return token ? api(method, token, params) : browserApi(method.split('/').pop(), params);
     }
     function syncAccount() {
       let identity = {};
@@ -3483,10 +3655,22 @@ targets = new Map([
       const task = log.begin('scan', undefined, 'info');
       scanPromise = (async () => {
         if (!onStore) throw new Error(t('请在已登录的 Steam 商店页面中扫描家庭库。'));
-        const identity = readIdentity();
-        if (!identity.token) throw new Error(t('无法读取登录凭据，请登录 Steam 商店后刷新页面。'));
         notice = t('正在读取家庭组……'); refreshNotice();
-        const family = await api('IFamilyGroupsService/GetFamilyGroupForUser', identity.token, { include_family_group_response: true });
+        const identity = readIdentity();
+        let token = identity.token;
+        let browserTransport = !token;
+        const familyParams = { include_family_group_response: true };
+        if (browserTransport && identity.steamid) familyParams.steamid = identity.steamid;
+        let family;
+        try {
+          family = await callApi('IFamilyGroupsService/GetFamilyGroupForUser', token, familyParams);
+        } catch (error) {
+          if (!browserTransport) throw error;
+          log.debug('session.token.fallback', 'Steam 浏览器接口不可用，尝试兼容的 Web API token 接口', { error });
+          token = await fetchWebApiToken();
+          browserTransport = false;
+          family = await callApi('IFamilyGroupsService/GetFamilyGroupForUser', token, { include_family_group_response: true });
+        }
         if (!family.family_groupid || !family.family_group) throw new Error(t('当前账号没有可读取的 Steam 家庭组。'));
         const members = family.family_group.members;
         if (!Array.isArray(members) || !members.length || members.some(member => !/^\d{17}$/.test(String(member?.steamid)))) throw invalidResponse(t('家庭成员列表无效，原缓存已保留。'));
@@ -3496,16 +3680,21 @@ targets = new Map([
         if (!/^\d{17}$/.test(self)) throw new Error(t('无法确认当前账号 SteamID，未覆盖已保存的家庭库。'));
         if ((family.steamid && String(family.steamid) !== self) || !members.some(member => String(member.steamid) === self)) throw invalidResponse(t('家庭组账号与当前登录账号不一致，原缓存已保留。'));
         notice = t('正在扫描家庭库游戏……'); refreshNotice();
-        const library = await api('IFamilyGroupsService/GetSharedLibraryApps', identity.token, {
+        const libraryParams = {
           family_groupid: family.family_groupid, include_own: true, include_excluded: false, include_non_games: false
-        });
+        };
+        if (browserTransport) {
+          libraryParams.language = identity.language || 'english';
+          if (identity.steamid) libraryParams.steamid = identity.steamid;
+        }
+        const library = await callApi('IFamilyGroupsService/GetSharedLibraryApps', token, libraryParams);
         if (!Array.isArray(library.apps) || library.apps.some(app => !itemRef('app', app?.appid) ||
             !Array.isArray(app.owner_steamids) || app.owner_steamids.some(id => !/^\d{17}$/.test(String(id))))) throw invalidResponse(t('家庭库游戏列表无效，原缓存已保留。'));
         task.debug('library', '共享游戏列表已读取', { count: library.apps.length });
         const names = Object.fromEntries(members.map(member => [String(member.steamid), String(member.steamid)]));
-        try {
+        if (token) try {
           const params = Object.fromEntries(members.map((member, index) => ['steamids[' + index + ']', member.steamid]));
-          const players = await api('IPlayerService/GetPlayerLinkDetails', identity.token, params);
+          const players = await api('IPlayerService/GetPlayerLinkDetails', token, params);
           for (const player of players.accounts || []) {
             if (player.public_data?.steamid) names[String(player.public_data.steamid)] = player.public_data.persona_name || String(player.public_data.steamid);
           }
@@ -3515,14 +3704,16 @@ targets = new Map([
           if (Number(app.exclude_reason || 0) !== 0 || !Number.isSafeInteger(Number(app.appid))) continue;
           apps[app.appid] = { name: app.name || String(app.appid), owners: [...new Set((app.owner_steamids || []).map(String))], time: Number(app.rt_time_acquired) || 0 };
         }
+        if (!scope.active) throw new Error(t('扫描期间登录账号已变化，未保存结果。'));
         const current = readIdentity();
-        if (!scope.active || current.token !== identity.token || (current.steamid && current.steamid !== self) || (identity.steamid && current.steamid !== self)) throw new Error(t('扫描期间登录账号已变化，未保存结果。'));
+        const currentToken = current.token || (!current.steamid && token ? await fetchWebApiToken() : '');
+        if (current.steamid ? current.steamid !== self : currentToken !== token) throw new Error(t('扫描期间登录账号已变化，未保存结果。'));
         const next = { steamid: self, familyId: String(family.family_groupid), name: family.family_group.name || '', members: members.map(member => String(member.steamid)), names, apps, updated: Date.now() };
         cacheStore.save(self, next);
         cache = next;
         validatedCache = undefined;
         accountId = self;
-        resolvedIdentity = { steamid: self, token: identity.token };
+        resolvedIdentity = { steamid: self, token };
         retryAfter = 0;
         task.debug('cache.save', '家庭库缓存已保存', { count: Object.keys(apps).length });
         notice = t('扫描完成，已缓存 {count} 个家庭库游戏。', { count: Object.keys(apps).length });

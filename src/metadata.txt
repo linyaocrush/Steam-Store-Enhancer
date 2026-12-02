@@ -5,7 +5,7 @@
 // @homepageURL  https://github.com/linyaocrush/Steam-Store-Enhancer
 // @downloadURL  https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/linyaocrush/Steam-Store-Enhancer/main/Steam%20Store%20Enhancer.user.js
-// @version      1.17.0
+// @version      1.17.2
 // @description  Steam 额外地区价格、汇率转换、悬停游戏详情、快速加购、愿望单及商店列表折扣倒计时、购物车批量管理与家庭库游戏标记。
 // @description:en  Regional prices, currency conversion, game details on hover, quick add, sale countdowns, cart tools and Steam family library markers. Chinese, English and Japanese UI.
 // @description:ja  地域別価格、通貨換算、ホバー時のゲーム詳細、カートへのクイック追加、セールの残り時間、カート管理、ファミリーライブラリの所有表示。中国語・英語・日本語に対応。

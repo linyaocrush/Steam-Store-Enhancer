@@ -54,6 +54,23 @@ test('invalid JSON differs from HTTP rejection and successful headers are preser
   assert.equal((await context.fetchJson('https://example.com')).headers, headers);
 });
 
+test('binary fetch returns the response bytes and classifies HTTP failures', async () => {
+  const headers = { get: () => '1' };
+  let options;
+  const { context } = await harness(['network.js'], {
+    fetch: async (_, received) => {
+      options = received;
+      return { ok: true, status: 200, headers, arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer };
+    }
+  });
+  const result = await context.fetchBinary('https://example.com/um/test', { credentials: 'same-origin' });
+  assert.deepEqual([...new Uint8Array(result.data)], [1, 2, 3]);
+  assert.equal(result.headers, headers);
+  assert.equal(options.credentials, 'same-origin');
+  context.fetch = async () => ({ ok: false, status: 403, headers });
+  await assert.rejects(context.fetchBinary('https://example.com/um/test'), error => error.kind === 'http' && error.status === 403);
+});
+
 test('request queue cancels waiting work without starting it and honors concurrency', async () => {
   const { context } = await harness(['network.js']);
   const queue = vm.runInContext('new RequestQueue(1)', context);
