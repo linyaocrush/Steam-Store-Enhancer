@@ -82,6 +82,100 @@
     return { entries, privacy, error };
   }
 
+  function encodeCartRequest(method, country, payload) {
+    const bytes = [];
+    if (method === 'GetCart' || method === 'AddItemsToCart') appendString(bytes, 1, country);
+    const appendFlags = (target, field, flags) => {
+      const encoded = [];
+      appendVarint(encoded, 1, Number(flags.is_gift));
+      appendVarint(encoded, 2, Number(flags.is_private));
+      appendProtoBytes(target, field, encoded);
+    };
+    if (method === 'AddItemsToCart') {
+      for (const item of payload.items) {
+        const entry = [];
+        if (item.packageid) appendVarint(entry, 1, item.packageid);
+        if (item.bundleid) appendVarint(entry, 2, item.bundleid);
+        appendFlags(entry, 11, item.flags);
+        appendProtoBytes(bytes, 2, entry);
+      }
+    } else if (method === 'ModifyLineItem') {
+      appendVarint(bytes, 1, payload.line_item_id);
+      appendString(bytes, 2, country);
+      if (payload.gift_info) {
+        const gift = payload.gift_info;
+        const info = [], message = [];
+        appendVarint(info, 1, BigInt.asIntN(32, BigInt(gift.accountid_giftee)));
+        for (const [index, key] of ['gifteename', 'message', 'sentiment', 'signature'].entries()) {
+          if (gift.gift_message[key]) appendString(message, index + 1, gift.gift_message[key]);
+        }
+        appendProtoBytes(info, 2, message);
+        appendVarint(info, 3, gift.time_scheduled_send);
+        appendProtoBytes(bytes, 10, info);
+      }
+      appendFlags(bytes, 11, payload.flags);
+    }
+    return Uint8Array.from(bytes);
+  }
+
+  function decodeCartResponse(method, data) {
+    const message = t('接口返回了无效数据');
+    const fields = bytes => decodeProtobuf(bytes, message);
+    const first = (entries, field, wire) => entries.find(entry => entry.field === field && entry.wire === wire)?.value;
+    const decodeLine = bytes => {
+      const entries = fields(bytes);
+      const readMessage = field => fields(first(entries, field, 2));
+      const valid = first(entries, 8, 0);
+      const flags = readMessage(13);
+      const formattedAmount = first(readMessage(11), 3, 2);
+      return {
+        line_item_id: first(entries, 1, 0)?.toString(),
+        packageid: Number(first(entries, 3, 0) ?? 0n),
+        bundleid: Number(first(entries, 4, 0) ?? 0n),
+        is_valid: valid === undefined ? undefined : Boolean(valid),
+        validation_details: { validation_failure: Number(first(readMessage(9), 1, 0) ?? 0n) },
+        flags: { is_gift: Boolean(first(flags, 1, 0)), is_private: Boolean(first(flags, 2, 0)) },
+        price_when_added: formattedAmount && { formatted_amount: protoString(formattedAmount) }
+      };
+    };
+    const entries = fields(data);
+    const response = {};
+    if (method === 'DeleteCart') return response;
+    const adding = method === 'AddItemsToCart';
+    const cart = first(entries, adding ? 2 : 1, 2);
+    if (cart) response.cart = { line_items: fields(cart).filter(entry => entry.field === 1 && entry.wire === 2).map(entry => decodeLine(entry.value)) };
+    if (adding) {
+      response.line_item_ids = [];
+      for (const entry of entries) {
+        if (entry.field !== 1) continue;
+        if (entry.wire === 0) response.line_item_ids.push(entry.value.toString());
+        if (entry.wire === 2) {
+          const packed = protoReader(entry.value, message);
+          while (!packed.done) response.line_item_ids.push(packed.varint().toString());
+        }
+      }
+    }
+    return response;
+  }
+
+  async function requestBrowserCart(method, country, payload, signal) {
+    const url = new URL('/um/AccountCart/' + method + '/', location.href);
+    const body = encodeCartRequest(method, country, payload);
+    const headers = { Accept: 'application/octet-stream' };
+    const options = { signal, credentials: 'same-origin', redirect: 'error', headers };
+    if (method === 'GetCart') url.searchParams.set('input_protobuf_encoded', encodeBase64(body));
+    else {
+      options.method = 'POST';
+      options.body = body;
+      headers['Content-Type'] = 'application/octet-stream';
+    }
+    const result = await fetchBinary(url.href, options);
+    const code = result.headers?.get('x-eresult');
+    if (code && code !== '1') throw new Error(t('Steam 拒绝了购物车操作。'));
+    if (code !== '1') throw invalidResponse(t('Steam 未确认购物车操作成功'));
+    return validateCartResponse({ response: decodeCartResponse(method, result.data) }, method);
+  }
+
   function initializeCartTools() {
     const scope = createFeatureScope('cart');
     const initialHost = location.hostname;
@@ -120,22 +214,21 @@
 
     function readContext(doc, globals = {}) {
       const session = readStoreSession(doc, globals);
-      return { token: session.token, country: session.country, language: session.language };
+      return { country: /^[A-Z]{2}$/.test(session.country) ? session.country : '', language: session.language };
     }
 
     async function context() {
       if (!contextPromise) {
         contextPromise = (async () => {
           let result = readContext(document, page);
-          log.debug('session.read', '读取当前页面账号信息', { hasToken: Boolean(result.token), country: result.country });
-          if (!result.token || !result.country) {
+          log.debug('session.read', '读取当前页面账号信息', { country: result.country });
+          if (!result.country) {
             log.debug('session.fallback', '从购物车页面补充账号信息');
             const html = await gmGet('https://store.steampowered.com/cart/', { signal: scope.signal });
             const remote = new DOMParser().parseFromString(html, 'text/html');
-            const fallback = readContext(remote);
-            result = { ...result, token: result.token || fallback.token, country: result.country || fallback.country };
+            result.country = readContext(remote).country;
           }
-          if (!result.token || !result.country) throw new Error(t('无法读取账号信息，请先登录 Steam 商店并刷新页面。'));
+          if (!result.country) throw new Error(t('无法读取账号信息，请先登录 Steam 商店并刷新页面。'));
           return result;
         })().catch(error => { contextPromise = null; log.error('session.failed', '读取账号信息失败', { error }); throw error; });
       }
@@ -145,20 +238,10 @@
     async function account(method, payload) {
       const task = log.begin('api.' + method);
       try {
-      const current = await context();
-      const url = new URL('https://api.steampowered.com/IAccountCartService/' + method + '/v1/');
-      url.searchParams.set('access_token', current.token);
-      const options = { method: payload === undefined ? 'GET' : 'POST', signal: scope.signal };
-      if (payload !== undefined) options.body = new URLSearchParams({ input_json: JSON.stringify({ user_country: current.country, ...payload }) });
-      const { data, headers } = await fetchJson(url.href, options);
-      const resultCode = headers?.get('x-eresult');
-      if ((resultCode && resultCode !== '1') || (data.response?.result != null && data.response.result !== 1)) {
-        throw new Error(t('Steam 拒绝了购物车操作。'));
-      }
-      if (payload !== undefined && resultCode !== '1' && data.response?.result !== 1) throw invalidResponse(t('Steam 未确认购物车操作成功'));
-      const response = validateCartResponse(data, method);
-      task.end('购物车接口操作完成');
-      return response;
+        const current = await context();
+        const response = await requestBrowserCart(method, current.country, payload, scope.signal);
+        task.end('购物车接口操作完成');
+        return response;
       } catch (error) { task.fail(error); throw error; }
     }
 

@@ -10,7 +10,7 @@
 
 Steam ストア、ウィッシュリスト、カートの価格情報をわかりやすく表示します。
 
-![Version](https://img.shields.io/badge/version-1.17.2-67c1f5?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.17.3-67c1f5?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Tampermonkey-1b2838?style=flat-square)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green?style=flat-square)
 

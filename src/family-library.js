@@ -101,84 +101,16 @@
       }
       return token;
     }
-    const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-    function encodeBase64(bytes) {
-      let result = '';
-      for (let index = 0; index < bytes.length; index += 3) {
-        const first = bytes[index];
-        const second = index + 1 < bytes.length ? bytes[index + 1] : 0;
-        const third = index + 2 < bytes.length ? bytes[index + 2] : 0;
-        result += base64Chars[first >> 2] + base64Chars[((first & 3) << 4) | (second >> 4)] +
-          (index + 1 < bytes.length ? base64Chars[((second & 15) << 2) | (third >> 6)] : '=') +
-          (index + 2 < bytes.length ? base64Chars[third & 63] : '=');
-      }
-      return result;
-    }
-    function appendRawVarint(target, value) {
-      let current = BigInt(value);
-      while (current > 127n) { target.push(Number(current & 127n) | 128); current >>= 7n; }
-      target.push(Number(current));
-    }
-    function appendVarint(target, field, value) { target.push(field * 8); appendRawVarint(target, value); }
-    function appendBool(target, field, value) { if (value) appendVarint(target, field, 1); }
-    function appendFixed64(target, field, value) {
-      target.push(field * 8 + 1);
-      let current = BigInt(value);
-      for (let index = 0; index < 8; index++) { target.push(Number(current & 255n)); current >>= 8n; }
-    }
-    function appendString(target, field, value) {
-      const bytes = new TextEncoder().encode(String(value));
-      target.push(field * 8 + 2);
-      appendRawVarint(target, bytes.length); target.push(...bytes);
-    }
-    function decodeProtobuf(data) {
-      const bytes = new Uint8Array(data);
-      let offset = 0;
-      const readVarint = () => {
-        let value = 0n, shift = 0n;
-        for (;;) {
-          if (offset >= bytes.length || shift > 63n) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-          const current = bytes[offset++]; value |= BigInt(current & 127) << shift;
-          if (!(current & 128)) return value;
-          shift += 7n;
-        }
-      };
-      const readFixed64 = () => {
-        if (offset + 8 > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-        let value = 0n;
-        for (let index = 0; index < 8; index++) value |= BigInt(bytes[offset++]) << BigInt(index * 8);
-        return value;
-      };
-      const readBytes = () => {
-        const length = Number(readVarint());
-        if (!Number.isSafeInteger(length) || length < 0 || offset + length > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-        const value = bytes.slice(offset, offset + length); offset += length; return value;
-      };
-      const fields = [];
-      while (offset < bytes.length) {
-        const tag = Number(readVarint());
-        const field = tag >>> 3, wire = tag & 7;
-        if (!field) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-        if (wire === 0) fields.push({ field, wire, value: readVarint() });
-        else if (wire === 1) fields.push({ field, wire, value: readFixed64() });
-        else if (wire === 2) fields.push({ field, wire, value: readBytes() });
-        else if (wire === 5) {
-          if (offset + 4 > bytes.length) throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-          fields.push({ field, wire, value: bytes.slice(offset, offset + 4) }); offset += 4;
-        } else throw invalidResponse(t('Steam 返回了无效的家庭库数据。'));
-      }
-      return fields;
-    }
-    function protoString(value) { return new TextDecoder().decode(value); }
+    const decodeFamilyFields = data => decodeProtobuf(data, t('Steam 返回了无效的家庭库数据。'));
     function protoNumber(value) { return Number(value); }
     function parseMember(data) {
       const member = {};
-      for (const entry of decodeProtobuf(data)) if (entry.wire === 1 && entry.field === 1) member.steamid = entry.value.toString();
+      for (const entry of decodeFamilyFields(data)) if (entry.wire === 1 && entry.field === 1) member.steamid = entry.value.toString();
       return member;
     }
     function parseFamilyGroup(data) {
       const group = { members: [] };
-      for (const entry of decodeProtobuf(data)) {
+      for (const entry of decodeFamilyFields(data)) {
         if (entry.wire === 2 && entry.field === 1) group.name = protoString(entry.value);
         else if (entry.wire === 2 && entry.field === 2) group.members.push(parseMember(entry.value));
       }
@@ -186,7 +118,7 @@
     }
     function parseFamilyResponse(data) {
       const response = {};
-      for (const entry of decodeProtobuf(data)) {
+      for (const entry of decodeFamilyFields(data)) {
         if (entry.field === 1 && entry.wire === 0) response.family_groupid = entry.value.toString();
         else if (entry.field === 2 && entry.wire === 0) response.is_not_member_of_any_group = Boolean(entry.value);
         else if (entry.field === 8 && entry.wire === 2) response.family_group = parseFamilyGroup(entry.value);
@@ -195,7 +127,7 @@
     }
     function parseSharedApp(data) {
       const app = { owner_steamids: [] };
-      for (const entry of decodeProtobuf(data)) {
+      for (const entry of decodeFamilyFields(data)) {
         if (entry.field === 1 && entry.wire === 0) app.appid = protoNumber(entry.value);
         else if (entry.field === 2 && entry.wire === 1) app.owner_steamids.push(entry.value.toString());
         else if (entry.field === 6 && entry.wire === 2) app.name = protoString(entry.value);
@@ -206,7 +138,7 @@
     }
     function parseLibraryResponse(data) {
       const response = { apps: [] };
-      for (const entry of decodeProtobuf(data)) if (entry.field === 1 && entry.wire === 2) response.apps.push(parseSharedApp(entry.value));
+      for (const entry of decodeFamilyFields(data)) if (entry.field === 1 && entry.wire === 2) response.apps.push(parseSharedApp(entry.value));
       return response;
     }
     function encodeBrowserRequest(method, params) {
