@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { harness } from './helpers/runtime.mjs';
+import { harness, settle } from './helpers/runtime.mjs';
 
 const steamid = '76561198000000001';
 const region = { id: 'CNY', currency: 'CNY', short: 'CN', ccCandidates: ['CN'] };
@@ -17,8 +17,8 @@ const ownership = (apps = [], packages = [], subscriptions = []) => ({
 
 async function bundleHarness({ cart = false, signedIn = true, purchaseOption = option } = {}) {
   const calls = [];
-  const page = { UserConfig: { steamid: signedIn ? steamid : '' }, SSR: { loaderData: [{ strWebAPIToken: 'private-token' }] } };
-  const result = await harness(['network.js', 'bundle-prices.js', 'regional-prices.js'], {
+  const page = { UserConfig: { steamid: signedIn ? steamid : '', country_code: 'US' } };
+  const result = await harness(['network.js', 'bundle-prices.js', 'regional-prices.js', 'cart-tools.js'], {
     unsafeWindow: page, isCartPage: () => cart, getTargetRegion: () => region,
     getShowRegionCode: () => true, CART_SUMMARY_ID: 'summary', EXTRA_CLASS: 'sapx-extra-price', MARK_ATTR: 'data-region'
   });
@@ -29,10 +29,17 @@ async function bundleHarness({ cart = false, signedIn = true, purchaseOption = o
   };
   context.fetchJson = async url => {
     calls.push({ url });
-    if (url.includes('GetCart')) return { data: { response: { cart: { line_items: [
-      { line_item_id: '1', bundleid: 42, flags: { is_gift: false } }
-    ] } } }, headers: { get: () => '1' } };
     return { data: { rgOwnedApps: [10], rgOwnedPackages: [0] } };
+  };
+  context.fetch = async (url, options) => {
+    calls.push({ url, options });
+    assert.equal(new URL(url).origin, 'https://store.steampowered.com');
+    assert.equal(new URL(url).pathname, '/um/AccountCart/GetCart/');
+    assert.equal(new URL(url).searchParams.has('access_token'), false);
+    assert.deepEqual([...Buffer.from(new URL(url).searchParams.get('input_protobuf_encoded'), 'base64')], [10, 2, 85, 83]);
+    assert.equal(options.credentials, 'same-origin');
+    const response = Uint8Array.from([10, 8, 10, 6, 8, 1, 32, 42, 106, 0]);
+    return { ok: true, headers: new Headers({ 'x-eresult': '1' }), arrayBuffer: async () => response.buffer };
   };
   // The anonymous bundle-page loader is exercised separately below.
   context.readRegionalBundleDetails = async () => details([
@@ -122,8 +129,7 @@ test('cart price annotation and summary both display the calculated completion p
   assert.doesNotMatch(box.innerHTML, /99\.00/);
 
   // With nothing owned, preserve the API's price and skip completion arithmetic.
-  const originalFetch = context.fetchJson;
-  context.fetchJson = url => url.includes('GetCart') ? originalFetch(url) : Promise.resolve({ data: { rgOwnedApps: [], rgOwnedPackages: [0] } });
+  context.fetchJson = async () => ({ data: { rgOwnedApps: [], rgOwnedPackages: [0] } });
   vm.runInContext('bundleOwnershipCache.clear(); priceCache.clear();', context);
   context.calculateBundleCompletion = () => { throw Error('must not calculate an unowned bundle'); };
   extra = undefined;
@@ -232,20 +238,51 @@ test('bundle 72164 prices match its Steam package data when one or both games ar
 test('cart self purchases use completion while gifts keep full price and mixed recipients stay unknown', async () => {
   const { context } = await bundleHarness({ cart: true });
   assert.equal((await context.getBundlePrice('42', 'CN', 'CNY')).final, 6000);
-  context.fetchJson = async () => ({ data: { response: { cart: { line_items: [
+  context.requestBrowserCart = async () => ({ cart: { line_items: [
     { line_item_id: '1', bundleid: 42, flags: { is_gift: true } }
-  ] } } } });
+  ] } });
   vm.runInContext('bundleCartCache.clear();', context);
   const gift = await context.getBundlePrice('42', 'CN', 'CNY');
   assert.equal(gift.final, 9900);
   assert.equal(gift.fullBundle, true);
   assert.equal(gift.completion, undefined);
-  context.fetchJson = async () => ({ data: { response: { cart: { line_items: [
+  context.requestBrowserCart = async () => ({ cart: { line_items: [
     { line_item_id: '1', bundleid: 42, flags: { is_gift: true } },
     { line_item_id: '2', bundleid: 42, flags: { is_gift: false } }
-  ] } } } });
+  ] } });
   vm.runInContext('bundleCartCache.clear();', context);
   await assert.rejects(context.getBundlePrice('42', 'CN', 'CNY'), /不同收礼人/);
+});
+
+test('tokenless cart bundle prices share the same-origin cart read and preserve cancellation and server confirmation', async () => {
+  const { context, calls, time } = await bundleHarness({ cart: true });
+  const controller = new AbortController();
+  const prices = await Promise.all([
+    context.getBundlePrice('42', 'CN', 'CNY', controller.signal),
+    context.getBundlePrice('42', 'CN', 'CNY', controller.signal)
+  ]);
+  assert.ok(prices.every(price => price.final === 6000 && price.completion));
+  const cartCalls = calls.filter(call => call.url.includes('/um/AccountCart/'));
+  assert.equal(cartCalls.length, 1);
+  vm.runInContext('bundleCartCache.clear();', context);
+  context.fetch = (url, options) => new Promise((resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(Error('aborted')), { once: true });
+  });
+  const cancelled = context.getBundlePrice('42', 'CN', 'CNY', controller.signal);
+  await settle();
+  controller.abort();
+  await assert.rejects(cancelled, error => error.kind === 'aborted');
+
+  context.fetch = async () => ({ ok: true, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) });
+  vm.runInContext('bundleCartCache.clear();', context);
+  await assert.rejects(context.getPriceForItem({ type: 'bundle', id: '42' }, region), /Steam 未确认/);
+  assert.equal(vm.runInContext('priceCache.size', context), 0);
+  await time.advance(1000);
+  context.fetch = async () => ({ ok: true, headers: new Headers({ 'x-eresult': '1' }),
+    arrayBuffer: async () => Uint8Array.from([10, 10, 10, 8, 8, 1, 32, 42, 106, 2, 8, 1]).buffer });
+  const gift = await context.getPriceForItem({ type: 'bundle', id: '42' }, region);
+  assert.equal(gift.final, 9900);
+  assert.equal(gift.fullBundle, true);
 });
 
 test('anonymous bundle page request checks region, bundle identity, JSON and currency increment', async () => {

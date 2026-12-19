@@ -366,7 +366,7 @@ test('cart summary counts region locks separately from free, missing and failed 
   vm.runInContext('getPriceForItem = requestPrice;', context);
   await context.updateCartSummary();
   assert.match(box.innerHTML, /已确认小计.*0\.00/);
-  assert.match(box.innerHTML, /sapx-warn">目标地区有 1 项锁区，未计入小计/);
+  assert.match(box.innerHTML, /sapx-warn">目标地区有 1 项锁区，当前地区价格换算暂不可用，未计入预估/);
   assert.match(box.innerHTML, /目标地区有 1 项未取得报价，未计入小计/);
   assert.match(box.innerHTML, /有 1 项价格暂时无法确认，未计入小计/);
   rows.splice(1);
@@ -381,6 +381,117 @@ test('converted regional prices visibly identify stale rate timestamps', async (
     conversion: { setting: { regionalDisplayCurrency: 'CNY' }, getRateQuote: async () => ({ rate: 0.125, stale: true, updatedAt: 1 }) }
   });
   assert.match(await context.formatRegionalDisplayPrice(100, 'USD', '$1'), /旧汇率/);
+});
+
+test('locked cart items use account-region prices with correct exchange direction and currency precision', async () => {
+  const page = { UserConfig: { steamid: '76561198000000001', country_code: 'JP' } };
+  const { context } = await harness(['regional-prices.js'], {
+    unsafeWindow: page,
+    conversion: { getCountryInfo: () => ({ currencyCode: 'JPY' }),
+      getRateQuote: async (source, target) => {
+        assert.equal(source, 'JPY');
+        assert.equal(target, 'CNY');
+        return { rate: 20, stale: true, updatedAt: 1 };
+      } }
+  });
+  const calls = [];
+  context.getPriceForItem = async (item, region) => {
+    calls.push(region);
+    return region.id === 'CNY' ? { ok: false, status: 'region-locked' }
+      : { ok: true, currency: 'JPY', initial: 2000, final: 1500, completion: true };
+  };
+  const region = { id: 'CNY', currency: 'CNY', ccCandidates: ['CN'] };
+  const price = await context.getCartRegionalPrice({ type: 'bundle', id: '42' }, region);
+  assert.equal(price.final, 7500);
+  assert.equal(price.initial, 10000);
+  assert.equal(price.currency, 'CNY');
+  assert.equal(price.completion, true);
+  assert.equal(price.regionalFallback.country, 'JP');
+  assert.equal(price.regionalFallback.stale, true);
+  assert.deepEqual(Array.from(calls[1].ccCandidates), ['JP']);
+
+  context.conversion.getCountryInfo = () => ({ currencyCode: 'USD' });
+  context.conversion.getRateQuote = async () => ({ rate: 1 / 150 });
+  page.UserConfig.country_code = 'US';
+  context.getPriceForItem = async (item, requested) => requested.id === 'JPY'
+    ? { ok: false, status: 'region-locked' } : { ok: true, currency: 'USD', final: 1234, initial: 2000 };
+  const yen = await context.getCartRegionalPrice({ type: 'app', id: '10' }, { id: 'JPY', currency: 'JPY', ccCandidates: ['JP'] });
+  assert.equal(yen.final, 1851);
+  assert.equal(yen.initial, 3000);
+});
+
+test('cart fallback applies only to confirmed locks and keeps failed conversions out of estimates', async () => {
+  const { context } = await harness(['network.js', 'regional-prices.js'], {
+    unsafeWindow: { UserConfig: { steamid: '76561198000000001', country_code: 'US' } },
+    conversion: { getCountryInfo: () => ({ currencyCode: 'USD' }), getRateQuote: async () => { throw Error('offline'); } }
+  });
+  const region = { id: 'CNY', currency: 'CNY', ccCandidates: ['CN'] };
+  const item = { type: 'app', id: '10' };
+  for (const status of ['no-quote', 'priced', 'free']) {
+    let calls = 0;
+    const original = { ok: status !== 'no-quote', status };
+    context.getPriceForItem = async () => { calls++; return original; };
+    assert.equal(await context.getCartRegionalPrice(item, region), original);
+    assert.equal(calls, 1);
+  }
+  for (const source of [{ ok: false, status: 'no-quote' }, { ok: false, status: 'region-locked' },
+    { ok: true, currency: 'USD', final: 100, initial: 100 }]) {
+    context.getPriceForItem = async (item, requested) => requested.id === 'CNY' ? { ok: false, status: 'region-locked' } : source;
+    const failed = await context.getCartRegionalPrice(item, region);
+    assert.equal(failed.ok, false);
+    assert.equal(failed.status, 'region-locked');
+    assert.equal(failed.fallbackFailed, true);
+  }
+  context.conversion.getRateQuote = async () => { throw Error('zero must not load rates'); };
+  context.getPriceForItem = async (item, requested) => requested.id === 'CNY' ? { ok: false, status: 'region-locked' }
+    : { ok: true, currency: 'USD', final: 0, initial: 0 };
+  const zero = await context.getCartRegionalPrice(item, region);
+  assert.equal(zero.final, 0);
+  assert.equal(zero.free, false);
+  context.getPriceForItem = async (item, requested) => {
+    if (requested.id === 'CNY') return { ok: false, status: 'region-locked' };
+    throw context.requestError('aborted', 'cancelled');
+  };
+  await assert.rejects(context.getCartRegionalPrice(item, region), error => error.kind === 'aborted');
+});
+
+test('cart annotations and totals identify converted locked prices, stale rates and incomplete estimates', async () => {
+  const rows = [10, 20, 30].map(id => cartRow('/app/' + id + '/'));
+  const region = { id: 'CNY', short: 'CN', currency: 'CNY', ccCandidates: ['CN'] };
+  const totalRow = { isConnected: true };
+  const total = { getClientRects: () => [1], closest: () => totalRow };
+  const box = { isConnected: true, innerHTML: '' };
+  const { context, document } = await harness(['regional-prices.js'], {
+    isCartPage: () => true, getTargetRegion: () => region, getShowRegionCode: () => true,
+    CART_SUMMARY_ID: 'summary', EXTRA_CLASS: 'sapx-extra-price', MARK_ATTR: 'data-region',
+    unsafeWindow: { UserConfig: { country_code: 'US' } },
+    conversion: { setting: { regionalDisplayCurrency: '' }, getCountryInfo: () => ({ currencyCode: 'USD' }),
+      getRateQuote: async () => ({ rate: 0.125, stale: true, updatedAt: 1 }) }
+  });
+  document.querySelectorAll = selector => selector.includes('role="button"') ? rows : [total];
+  document.getElementById = () => box;
+  context.getPriceForItem = async (item, requested) => {
+    if (item.id === '30') return { ok: false, status: 'no-quote' };
+    if (item.id === '20') return { ok: true, currency: 'CNY', final: 2000, initial: 2000 };
+    return requested.id === 'CNY' ? { ok: false, status: 'region-locked' }
+      : { ok: true, currency: 'USD', final: 1000, initial: 1500 };
+  };
+  let extra;
+  document.createElement = () => ({ style: {}, setAttribute() {} });
+  const priceEl = { nodeType: 1, isConnected: true, textContent: '$10.00', classList: { contains: () => false },
+    closest: () => rows[0], querySelectorAll: () => [], querySelector: () => null, appendChild: node => { extra = node; } };
+  await context.enhancePriceElement(priceEl, 'final');
+  assert.match(extra.textContent, /锁区 · 按当前地区 US 价格换算：≈ .*80\.00/);
+  assert.match(extra.textContent, /旧汇率/);
+  await context.updateCartSummary();
+  assert.match(box.innerHTML, /目标地区预估小计（含锁区换算）/);
+  assert.match(box.innerHTML, /≈ .*100\.00/);
+  assert.match(box.innerHTML, /含 1 项目标地区锁区商品，已按当前账号地区价格换算为目标地区币种计入/);
+  assert.match(box.innerHTML, /不代表目标地区可购买/);
+  assert.match(box.innerHTML, /锁区商品换算使用旧汇率/);
+  rows.pop();
+  await context.updateCartSummary();
+  assert.match(box.innerHTML, /目标地区预估总额（含锁区换算）/);
 });
 
 test('regional prices only queue near the viewport and keep shared requests while a viewer remains', async () => {

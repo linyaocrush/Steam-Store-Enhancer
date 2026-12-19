@@ -288,6 +288,36 @@
     return unavailable;
   }
 
+  async function getCartRegionalPrice(item, region, viewer) {
+    const price = await getPriceForItem(item, region, viewer);
+    if (price?.status !== 'region-locked') return price;
+    const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+    const session = readStoreSession(document, page);
+    try {
+      const country = session.country;
+      const currency = conversion.getCountryInfo?.(country)?.currencyCode;
+      if (!/^[A-Z]{2}$/.test(country) || !currency || region.ccCandidates.includes(country)) {
+        throw invalidResponse('无法确认锁区商品的当前地区价格');
+      }
+      const source = await getPriceForItem(item, { id: 'account:' + country, currency, ccCandidates: [country] }, viewer);
+      if (!source?.ok || source.currency !== currency) throw invalidResponse('当前地区没有可用价格');
+      const quote = currency === region.currency || source.initial === 0 && source.final === 0
+        ? { rate: 1 } : await conversion.getRateQuote(currency, region.currency);
+      if (!Number.isFinite(quote.rate) || quote.rate <= 0) throw invalidResponse('锁区商品换算汇率无效');
+      if (viewer?.aborted) throw requestError('aborted', '价格查询已取消');
+      const current = readStoreSession(document, page);
+      if (current.steamid !== session.steamid || current.country !== country) throw invalidResponse('换算期间账号地区已变更');
+      const scale = Math.pow(10, getCurrencyFractionDigits(region.currency) - getCurrencyFractionDigits(currency));
+      return { ...source, ...normalizePrice({ currency: region.currency,
+        initial: Math.round(source.initial / quote.rate * scale), final: Math.round(source.final / quote.rate * scale) }),
+        free: false, status: 'region-locked', regionalFallback: { country, currency, stale: quote.stale, updatedAt: quote.updatedAt } };
+    } catch (error) {
+      if (error.kind === 'aborted') throw error;
+      regionalLog.debug('cart.locked-fallback.failed', '锁区商品的当前地区价格换算暂不可用', { item, error });
+      return { ...price, fallbackFailed: true };
+    }
+  }
+
   function isOriginalPriceElement(el) {
     if (el.classList.contains('discount_original_price') ||
         el.classList.contains('StoreOriginalPrice') ||
@@ -308,7 +338,14 @@
   function upsertExtraInside(priceEl, region, formatted, price) {
     let span = priceEl.querySelector('.' + EXTRA_CLASS);
     const kind = price?.completion ? t('预计补齐 ') : price?.fullBundle ? t('整包 ') : '';
-    const text = '(' + (getShowRegionCode() ? region.short + ' ' : '') + kind + formatted + ')';
+    let display = kind + formatted;
+    if (price?.regionalFallback) {
+      const fallback = price.regionalFallback;
+      display = t('锁区 · 按当前地区 {country} 价格换算：{price}', { country: fallback.country,
+        price: (formatted.startsWith('≈') ? '' : '≈ ') + display });
+      if (fallback.stale) display += t('（旧汇率 {date}）', { date: new Date(fallback.updatedAt).toLocaleString(i18n.locale) });
+    }
+    const text = '(' + (getShowRegionCode() ? region.short + ' ' : '') + display + ')';
     if (!span) {
       span = document.createElement('span');
       span.className = EXTRA_CLASS;
@@ -330,11 +367,12 @@
       badge = document.createElement('span');
       priceEl.appendChild(badge);
     }
-    const locked = status === 'region-locked';
+    const locked = status === 'region-locked' || status === 'region-locked-fallback-failed';
     badge.className = 'sapx-region-status' + (locked ? ' sapx-region-locked' : '');
-    badge.textContent = locked ? t('锁区') : status === 'request-failed' ? t('价格暂时无法确认') : t('未取得报价');
+    badge.textContent = status === 'region-locked-fallback-failed' ? t('锁区 · 当前地区价格换算暂不可用')
+      : locked ? t('锁区') : status === 'request-failed' ? t('价格暂时无法确认') : t('未取得报价');
     badge.setAttribute(MARK_ATTR, region.id);
-    quoteStatusTimes.set(badge, Date.now() + (status === 'request-failed' ? 30000 : CACHE_TTL_MS));
+    quoteStatusTimes.set(badge, Date.now() + (status === 'request-failed' || status === 'region-locked-fallback-failed' ? 30000 : CACHE_TTL_MS));
   }
 
   function inferCartItem(row) {
@@ -383,7 +421,7 @@
     const wantInitial = forceType === 'initial' || (forceType === 'auto' && isOriginalPriceElement(priceEl));
     let price, formatted;
     try {
-      price = await getPriceForItem(item, region, viewer);
+      price = await (isCartPage() ? getCartRegionalPrice(item, region, viewer) : getPriceForItem(item, region, viewer));
       if (!priceEl.isConnected || scope?.active === false || viewer?.aborted) return;
       if (price?.ok) {
         formatted = price.free ? t('Free') : wantInitial ? (price.initialFormatted || price.finalFormatted) : price.finalFormatted;
@@ -402,7 +440,7 @@
     if (!current || regionalPriceKey(current, region) !== identity) { scheduleScan(); return; }
     enhancedItems.set(priceEl, identity);
     if (!price || !price.ok) {
-      markRegionalQuoteStatus(priceEl, region, price?.status);
+      markRegionalQuoteStatus(priceEl, region, price?.fallbackFailed ? 'region-locked-fallback-failed' : price?.status);
       regionalLog.debug('render.no-quote', '地区报价状态已显示', { item, region: region.id, status: price?.status });
       return;
     }
@@ -448,7 +486,7 @@
     const refs = items.map(inferCartItem);
     const results = await Promise.all(refs.map(async item => {
       if (!item) return {};
-      try { return { price: await getPriceForItem(item, region) }; }
+      try { return { price: await getCartRegionalPrice(item, region) }; }
       catch (_) { return { failed: true }; }
     }));
     if (revision !== summaryRevision || scope?.active === false || location.pathname !== path ||
@@ -458,6 +496,8 @@
     let priced = 0;
     let completionCount = 0;
     let fullBundleCount = 0;
+    let fallbackCount = 0;
+    let staleFallbackAt;
     for (const result of results) {
       if (result.failed) failed++;
       else if (result.price?.ok && Number.isFinite(result.price.final)) {
@@ -465,11 +505,16 @@
         priced++;
         if (result.price.completion) completionCount++;
         if (result.price.fullBundle) fullBundleCount++;
+        if (result.price.regionalFallback) {
+          fallbackCount++;
+          if (result.price.regionalFallback.stale) staleFallbackAt = Math.min(staleFallbackAt ?? Infinity, result.price.regionalFallback.updatedAt);
+        }
       } else if (result.price?.status === 'region-locked') lockedCount++;
       else if (result.price === null || result.price?.status === 'no-quote') missingCount++;
     }
 
-    const totalText = priced ? await formatRegionalDisplayPrice(sumMinor, region.currency, formatMinorToCurrency(sumMinor, region.currency)) : '—';
+    let totalText = priced ? await formatRegionalDisplayPrice(sumMinor, region.currency, formatMinorToCurrency(sumMinor, region.currency)) : '—';
+    if (fallbackCount && !totalText.startsWith('≈')) totalText = '≈ ' + totalText;
     if (revision !== summaryRevision || scope?.active === false || location.pathname !== path ||
         getTargetRegion().id !== region.id || !totalRow.isConnected) return;
     const currentRows = getRegionalCartRows();
@@ -484,11 +529,15 @@
     }
 
     const unknownCount = unidentified + failed;
-    const title = priced && priced < items.length ? t('目标地区已确认小计') : t('目标地区预计付款');
+    const partial = priced > 0 && priced < items.length;
+    const title = fallbackCount ? (partial ? t('目标地区预估小计（含锁区换算）') : t('目标地区预估总额（含锁区换算）'))
+      : partial ? t('目标地区已确认小计') : t('目标地区预计付款');
     const label = getShowRegionCode() ? title + ' (' + region.short + ')' : title;
 
     let html = '<div class="sapx-row"><div class="sapx-label">' + label + '：</div><div class="sapx-value">' + totalText + '</div></div>';
-    if (lockedCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项锁区，未计入小计', { count: lockedCount }) + '</div>';
+    if (lockedCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项锁区，当前地区价格换算暂不可用，未计入预估', { count: lockedCount }) + '</div>';
+    if (fallbackCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项目标地区锁区商品，已按当前账号地区价格换算为目标地区币种计入；仅供预算参考，不代表目标地区可购买', { count: fallbackCount }) + '</div>';
+    if (staleFallbackAt != null) html += '<div class="sapx-warn">' + t('锁区商品换算使用旧汇率（{date}）', { date: new Date(staleFallbackAt).toLocaleString(i18n.locale) }) + '</div>';
     if (missingCount > 0) html += '<div class="sapx-warn">' + t('目标地区有 {count} 项未取得报价，未计入小计', { count: missingCount }) + '</div>';
     if (unknownCount > 0) html += '<div class="sapx-warn">' + t('有 {count} 项价格暂时无法确认，未计入小计', { count: unknownCount }) + '</div>';
     if (completionCount > 0) html += '<div class="sapx-warn">' + t('含 {count} 项按当前账号已拥有内容计算的预计补齐价，以 Steam 结算为准', { count: completionCount }) + '</div>';
@@ -503,6 +552,7 @@
       unidentified,
       failed,
       locked: lockedCount,
+      lockedFallback: fallbackCount,
       missing: missingCount
     });
   }

@@ -47,15 +47,9 @@
 
   const bundleCartCache = createAsyncCache({ ttl: 5000, retryDelay: 1000, maxEntries: 4,
     load: async (steamid, session, signal) => {
-      if (!session.token) throw invalidResponse('无法确认购物车捆绑包的购买用途');
-      const url = new URL('https://api.steampowered.com/IAccountCartService/GetCart/v1/');
-      url.searchParams.set('access_token', session.token);
-      const { data, headers } = await fetchJson(url.href, { signal });
-      const result = headers?.get('x-eresult');
-      if ((result && result !== '1') || (data?.response?.result != null && data.response.result !== 1)) {
-        throw invalidResponse('无法读取购物车购买用途');
-      }
-      return validateCartResponse(data, 'GetCart').cart.line_items;
+      if (!/^[A-Z]{2}$/.test(session.country)) throw invalidResponse('无法确认购物车捆绑包的购买用途');
+      const { cart } = await requestBrowserCart('GetCart', session.country, undefined, signal);
+      return cart.line_items;
     }
   });
 
